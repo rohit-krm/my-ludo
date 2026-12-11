@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#065f46">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Zap Ludo — 4-Player QR Multiplayer</title>
+
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23059669'/%3E%3Cstop offset='100%25' stop-color='%23064e3b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='120' fill='url(%23g)'/%3E%3Ccircle cx='180' cy='180' r='36' fill='%23ef4444'/%3E%3Ccircle cx='332' cy='180' r='36' fill='%2322c55e'/%3E%3Ccircle cx='332' cy='332' r='36' fill='%23eab308'/%3E%3Ccircle cx='180' cy='332' r='36' fill='%233b82f6'/%3E%3C/svg%3E">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body class="select-none bg-slate-950 text-white">
+
+    <div id="app-shell">
+        <!-- 1. HOME / LOBBY SCREEN -->
+        <div id="home-screen" class="w-full h-full flex flex-col items-center justify-between p-5 bg-gradient-to-b from-slate-900 via-emerald-950 to-slate-950 overflow-y-auto">
+            <div class="w-full max-w-sm flex justify-between items-center pt-1">
+                <span class="text-xs font-bold tracking-wider uppercase text-emerald-400">4-Player P2P Ludo</span>
+                <button type="button" id="install-btn" onclick="installPWA()" class="hidden bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-3 py-1 rounded-full text-xs font-medium flex items-center gap-1.5 hover:bg-emerald-500/30 transition">
+                    <i class="fa-solid fa-download"></i> Install
+                </button>
+            </div>
+
+            <div class="w-full max-w-sm text-center space-y-5 my-auto py-4">
+                <div class="relative w-20 h-20 mx-auto">
+                    <div class="absolute inset-0 bg-emerald-500 rounded-3xl blur-xl opacity-40 animate-pulse"></div>
+                    <div class="relative w-20 h-20 bg-gradient-to-br from-emerald-500 to-slate-900 rounded-3xl grid grid-cols-2 gap-1.5 p-3 shadow-2xl border border-emerald-300/30">
+                        <span class="rounded-full bg-red-500 shadow-inner"></span>
+                        <span class="rounded-full bg-emerald-400 shadow-inner"></span>
+                        <span class="rounded-full bg-blue-500 shadow-inner"></span>
+                        <span class="rounded-full bg-amber-400 shadow-inner"></span>
+                    </div>
+                </div>
+
+                <div>
+                    <h1 class="text-3xl font-extrabold tracking-tight text-white">Zap Ludo</h1>
+                    <p class="text-xs text-slate-300 mt-1">1 Host + Up to 3 Friends via QR • Works on Hotspot</p>
+                    <div class="mt-3 inline-flex items-center gap-2 bg-white/10 backdrop-blur-md border border-white/15 px-4 py-1.5 rounded-full text-xs">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                        <span id="my-device-label" class="font-bold text-amber-300 tracking-wide">Apex-King</span>
+                    </div>
+                </div>
+
+                <div class="space-y-3 pt-1">
+                    <button type="button" onclick="startCreateRoom()" class="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 active:scale-[0.98] transition-all text-white font-bold rounded-2xl shadow-lg shadow-emerald-900/50 flex items-center justify-center gap-3 text-base">
+                        <i class="fa-solid fa-crown text-amber-300"></i> Create Room (Host)
+                    </button>
+                    <button type="button" onclick="startScanQR()" class="w-full py-3.5 bg-white/10 hover:bg-white/15 active:scale-[0.98] backdrop-blur-md border border-white/15 transition-all text-white font-semibold rounded-2xl flex items-center justify-center gap-3 text-base">
+                        <i class="fa-solid fa-qrcode text-lg text-emerald-400"></i> Scan Host QR (Join)
+                    </button>
+                    <button type="button" onclick="startOfflinePassAndPlay()" class="w-full py-3 bg-slate-800/80 hover:bg-slate-800 active:scale-[0.98] border border-white/10 transition-all text-slate-300 font-medium rounded-2xl flex items-center justify-center gap-2 text-sm">
+                        <i class="fa-solid fa-mobile-screen text-emerald-400"></i> Single Device (Local / AI)
+                    </button>
+                </div>
+            </div>
+
+            <div class="text-[11px] text-slate-400 text-center pb-1">
+                Tip: Connect once with internet, then play over Wi-Fi / Hotspot
+            </div>
+        </div>
+
+        <!-- 2. WAITING ROOM / LOBBY MODAL -->
+        <div id="lobby-screen" class="hidden w-full h-full flex flex-col justify-between p-4 bg-slate-950 text-white max-w-md mx-auto">
+            <header class="flex items-center justify-between border-b border-white/10 pb-3">
+                <div>
+                    <h2 id="lobby-title" class="font-bold text-base text-white">Game Room Lobby</h2>
+                    <div class="flex items-center gap-1.5 text-xs text-emerald-300 mt-0.5">
+                        <span id="lobby-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                        <span id="lobby-status-text">Waiting for players...</span>
+                    </div>
+                </div>
+                <button type="button" onclick="leaveRoom()" class="px-3 py-1.5 rounded-xl bg-red-500/20 text-red-300 border border-red-500/30 text-xs font-semibold hover:bg-red-500/30">
+                    Leave
+                </button>
+            </header>
+
+            <div class="my-auto space-y-4 py-2 overflow-y-auto">
+                <!-- QR Box (Shown prominently for Host so up to 3 players can scan) -->
+                <div id="host-qr-section" class="bg-white rounded-3xl p-4 text-center text-slate-800 shadow-xl mx-auto max-w-[260px]">
+                    <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-2">
+                        Scan to Join (<span id="connected-count-badge">1</span>/4 Players)
+                    </div>
+                    <div id="qrcode-container" class="flex items-center justify-center mx-auto"></div>
+                    <div id="room-code-text" class="mt-2 text-[11px] font-mono text-slate-500 select-all"></div>
+                </div>
+
+                <!-- 4 Color Slots -->
+                <div class="space-y-2">
+                    <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1">Players (Max 4)</div>
+                    <div id="lobby-slots-list" class="space-y-2"></div>
+                </div>
+            </div>
+
+            <div class="pt-2">
+                <button type="button" id="start-match-btn" onclick="hostStartMatch()" class="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold rounded-2xl shadow-lg flex items-center justify-center gap-2 text-base transition">
+                    <i class="fa-solid fa-play"></i> Start Ludo Match
+                </button>
+                <p id="client-wait-hint" class="hidden text-center text-xs text-amber-300 py-2 font-medium">
+                    Waiting for Host to start the match...
+                </p>
+            </div>
+        </div>
+
+        <!-- 3. GAME SCREEN -->
+        <div id="game-screen" class="hidden w-full h-full flex flex-col justify-between max-w-lg mx-auto bg-slate-950 overflow-hidden">
+            <!-- Top Bar -->
+            <header class="px-3 py-2 bg-slate-900/90 border-b border-white/10 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span id="game-conn-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+                    <span id="game-mode-badge" class="text-xs font-bold text-slate-200 truncate">4P Online Room</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button type="button" id="ingame-qr-btn" onclick="openQRModal()" title="Room QR" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-emerald-300 text-xs">
+                        <i class="fa-solid fa-qrcode"></i>
+                    </button>
+                    <button type="button" id="sound-btn" onclick="toggleSound()" title="Mute/Unmute" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200 text-xs">
+                        <i id="sound-icon" class="fa-solid fa-volume-high"></i>
+                    </button>
+                    <button type="button" onclick="leaveRoom()" title="Exit Room" class="px-2.5 py-1.5 rounded-lg bg-red-500/20 text-red-300 text-xs font-semibold hover:bg-red-500/30">
+                        Exit
+                    </button>
+                </div>
+            </header>
+
+            <!-- Top Players HUD (Red & Green) -->
+            <div class="px-3 pt-2 grid grid-cols-2 gap-2 shrink-0">
+                <div id="hud-0" class="player-hud hud-red"></div>
+                <div id="hud-1" class="player-hud hud-green"></div>
+            </div>
+
+            <!-- 15x15 Ludo Board -->
+            <main class="flex-1 flex items-center justify-center p-2 min-h-0">
+                <div id="board-wrapper" class="relative aspect-square w-full max-w-[430px] max-h-full bg-white rounded-2xl p-1.5 shadow-2xl border-2 border-slate-700">
+                    <div id="ludo-board" class="w-full h-full grid grid-cols-15 grid-rows-15 rounded-xl overflow-hidden border border-slate-400"></div>
+                </div>
+            </main>
+
+            <!-- Bottom Players HUD (Blue & Yellow) -->
+            <div class="px-3 pb-1.5 grid grid-cols-2 gap-2 shrink-0">
+                <div id="hud-3" class="player-hud hud-blue"></div>
+                <div id="hud-2" class="player-hud hud-yellow"></div>
+            </div>
+
+            <!-- Interactive Turn & Dice Dock -->
+            <footer class="px-3 py-2.5 bg-slate-900 border-t border-white/10 flex items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0 flex-1">
+                    <div id="turn-indicator" class="text-sm font-extrabold text-white truncate">Red's Turn</div>
+                    <div id="turn-subtext" class="text-[11px] text-slate-400 truncate">Tap dice to roll</div>
+                </div>
+
+                <button type="button" id="dice-btn" onclick="onDiceButtonClick()" class="dice-box">
+                    <div id="dice-face" class="dice-face">🎲</div>
+                </button>
+            </footer>
+        </div>
+    </div>
+
+    <!-- QR SCANNER OVERLAY -->
+    <div id="scanner-modal">
+        <div class="p-4 flex justify-between items-center text-white bg-slate-900 border-b border-white/10">
+            <span class="font-semibold text-sm flex items-center gap-2">
+                <i class="fa-solid fa-qrcode text-emerald-400"></i> Scan Host QR Code
+            </span>
+            <button type="button" onclick="stopScanQR()" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div class="flex-1 flex flex-col items-center justify-center bg-black p-4">
+            <div id="qr-reader" class="w-full max-w-sm overflow-hidden rounded-2xl"></div>
+            <p id="scanner-status" class="text-xs text-slate-400 mt-4 text-center"></p>
+        </div>
+    </div>
+
+    <!-- IN-GAME QR DIALOG -->
+    <div id="qr-dialog" onclick="if(event.target===this) closeQRModal()">
+        <div class="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl space-y-3 text-slate-800">
+            <h3 class="font-bold text-lg">Invite Players (Max 4)</h3>
+            <p class="text-xs text-slate-500">Friends can scan this QR to join your room</p>
+            <div id="modal-qrcode-container" class="bg-white border-2 border-slate-100 rounded-2xl p-3 flex items-center justify-center mx-auto"></div>
+            <button type="button" onclick="closeQRModal()" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-sm transition">
+                Close
+            </button>
+        </div>
+    </div>
+
+    <!-- WINNER MODAL -->
+    <div id="winner-modal" class="hidden fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-emerald-500/40 rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl">
+            <div class="w-16 h-16 rounded-full bg-amber-400/20 text-amber-300 text-3xl flex items-center justify-center mx-auto border border-amber-400/40">
+                <i class="fa-solid fa-trophy"></i>
+            </div>
+            <div>
+                <h3 id="winner-title" class="text-xl font-extrabold text-white">Match Finished!</h3>
+                <div id="winner-rankings" class="mt-3 space-y-1.5 text-sm text-slate-300"></div>
+            </div>
+            <button type="button" id="play-again-btn" onclick="resetMatch()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm">
+                Play Again
+            </button>
+        </div>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-xl border border-white/15 z-50 whitespace-nowrap"></div>
+
+    <script src="sound.js?v=1"></script>
+    <script src="ludo-engine.js?v=1"></script>
+    <script src="webrtc.js?v=1"></script>
+    <script src="app.js?v=1"></script>
+</body>
+</html>

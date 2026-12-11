@@ -1,0 +1,204 @@
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+#app-shell {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+#scanner-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: #000000;
+    z-index: 60;
+    flex-direction: column;
+}
+
+#qr-dialog {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.82);
+    backdrop-filter: blur(4px);
+    z-index: 55;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+#qr-reader video {
+    width: 100% !important;
+    height: auto !important;
+    border-radius: 16px;
+    object-fit: cover;
+}
+
+.grid-cols-15 {
+    grid-template-columns: repeat(15, minmax(0, 1fr));
+}
+
+.grid-rows-15 {
+    grid-template-rows: repeat(15, minmax(0, 1fr));
+}
+
+/* Board Cells */
+.ludo-cell {
+    position: relative;
+    border: 0.5px solid rgba(100, 116, 139, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #ffffff;
+}
+
+.cell-red { background-color: #ef4444; }
+.cell-green { background-color: #22c55e; }
+.cell-yellow { background-color: #eab308; }
+.cell-blue { background-color: #3b82f6; }
+
+.cell-home-center {
+    background: conic-gradient(
+        from -45deg,
+        #22c55e 0deg 90deg,
+        #eab308 90deg 180deg,
+        #3b82f6 180deg 270deg,
+        #ef4444 270deg 360deg
+    );
+    border: none;
+}
+
+.safe-star::after {
+    content: '★';
+    position: absolute;
+    font-size: 11px;
+    color: rgba(15, 23, 42, 0.35);
+    pointer-events: none;
+}
+
+/* Tokens */
+.token-stack {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    z-index: 10;
+}
+
+.ludo-token {
+    width: 74%;
+    height: 74%;
+    max-width: 22px;
+    max-height: 22px;
+    border-radius: 9999px;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.5);
+    transition: transform 0.15s ease;
+    cursor: default;
+}
+
+.token-stack.multi .ludo-token {
+    width: 44%;
+    height: 44%;
+    border-width: 1.5px;
+}
+
+.token-red { background: radial-gradient(circle at 30% 30%, #f87171, #b91c1c); }
+.token-green { background: radial-gradient(circle at 30% 30%, #4ade80, #15803d); }
+.token-yellow { background: radial-gradient(circle at 30% 30%, #fde047, #a16207); }
+.token-blue { background: radial-gradient(circle at 30% 30%, #60a5fa, #1d4ed8); }
+
+@keyframes tokenPulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 2px #ffffff, 0 0 10px 3px rgba(16, 185, 129, 0.95); }
+    50% { transform: scale(1.22); box-shadow: 0 0 0 2.5px #fef08a, 0 0 14px 4px rgba(250, 204, 21, 1); }
+}
+
+.token-movable {
+    cursor: pointer !important;
+    animation: tokenPulse 0.85s infinite ease-in-out;
+    z-index: 25;
+}
+
+/* Player HUD Cards */
+.player-hud {
+    border-radius: 14px;
+    padding: 6px 10px;
+    background: rgba(30, 41, 59, 0.85);
+    border: 1.5px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    transition: all 0.2s ease;
+}
+
+.player-hud.active-turn {
+    background: rgba(15, 23, 42, 0.98);
+    transform: translateY(-1px);
+}
+
+.hud-red.active-turn { border-color: #ef4444; box-shadow: 0 0 12px rgba(239, 68, 68, 0.35); }
+.hud-green.active-turn { border-color: #22c55e; box-shadow: 0 0 12px rgba(34, 197, 94, 0.35); }
+.hud-yellow.active-turn { border-color: #eab308; box-shadow: 0 0 12px rgba(234, 179, 8, 0.35); }
+.hud-blue.active-turn { border-color: #3b82f6; box-shadow: 0 0 12px rgba(59, 130, 246, 0.35); }
+
+/* Dice Button */
+.dice-box {
+    width: 54px;
+    height: 54px;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #ffffff, #e2e8f0);
+    color: #0f172a;
+    border: 2.5px solid #10b981;
+    box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 26px;
+    font-weight: 900;
+    cursor: pointer;
+    transition: transform 0.12s ease, opacity 0.2s ease;
+    shrink: 0;
+}
+
+.dice-box:active:not(:disabled) {
+    transform: scale(0.92);
+}
+
+.dice-box:disabled {
+    opacity: 0.45;
+    border-color: #475569;
+    box-shadow: none;
+    cursor: not-allowed;
+}
+
+@keyframes diceShake {
+    0% { transform: rotate(0deg) scale(1.05); }
+    25% { transform: rotate(-16deg) scale(1.12); }
+    50% { transform: rotate(16deg) scale(1.12); }
+    75% { transform: rotate(-10deg) scale(1.08); }
+    100% { transform: rotate(0deg) scale(1); }
+}
+
+.dice-rolling {
+    animation: diceShake 0.35s ease-in-out infinite;
+}
