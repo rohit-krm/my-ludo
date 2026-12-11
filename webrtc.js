@@ -1,5 +1,5 @@
 /**
- * webrtc.js — 4-Player Star-Topology WebRTC (1 Host + Up to 3 Clients via QR)
+ * webrtc.js — 4-Player Star-Topology WebRTC with Device-ID Seat Locking & Instant Reconnect Resume
  */
 const MAX_ROOM_PLAYERS = 4;
 
@@ -7,8 +7,9 @@ let peer = null;
 let role = 'offline'; // 'host' | 'client' | 'offline'
 let hostPeerId = null;
 
-// Host maintains up to 3 active client DataConnections
-const clientConnections = new Map(); // peerId -> DataConnection
+// Host maps: deviceId -> DataConnection, and peerId -> deviceId
+const deviceConnections = new Map(); // deviceId -> DataConnection
+const peerToDeviceMap = new Map();   // peerId -> deviceId
 
 // Client maintains 1 DataConnection to Host
 let hostConn = null;
@@ -20,7 +21,12 @@ function isHostOrLocal() {
 
 function getMySeatIndex() {
     if (role === 'offline') return gameState.turn;
-    return gameState.players.findIndex(p => p.peerId === myPeerId);
+    // Match primarily by persistent Device ID so reconnects always keep the exact same seat
+    let idx = gameState.players.findIndex(p => p.deviceId && p.deviceId === myDeviceId);
+    if (idx === -1) {
+        idx = gameState.players.findIndex(p => p.peerId && p.peerId === myPeerId);
+    }
+    return idx;
 }
 
 function bootHostNetwork() {
@@ -28,12 +34,13 @@ function bootHostNetwork() {
     role = 'host';
     hostPeerId = myPeerId;
 
-    // Assign Host to Red (Slot 0)
     gameState = createInitialGameState();
     gameState.players[0] = {
         color: 'red',
         name: myDeviceName,
+        deviceId: myDeviceId,
         peerId: myPeerId,
+        online: true,
         type: 'human',
         tokens: [-1, -1, -1, -1]
     };
@@ -57,11 +64,12 @@ function bootHostNetwork() {
     });
 
     peer.on('open', (id) => {
+        hostPeerId = id;
         generateQR(id, 'qrcode-container');
         generateQR(id, 'modal-qrcode-container');
         const codeEl = document.getElementById('room-code-text');
         if (codeEl) codeEl.innerText = `Room ID: ${id}`;
-        updateLobbyStatus('Room Ready • Up to 3 friends can scan QR', 'green');
+        updateLobbyStatus('Room Ready • Friends can scan QR', 'green');
         renderLobbyUI();
     });
 
@@ -71,75 +79,111 @@ function bootHostNetwork() {
 
     peer.on('disconnected', () => {
         if (peer && !peer.destroyed) {
-            updateLobbyStatus('Signaling disconnected • Local peers stay active', 'yellow');
+            updateLobbyStatus('Signaling offline • Local hotspot active', 'yellow');
             try { peer.reconnect(); } catch (e) {}
         }
     });
 
     peer.on('error', (err) => {
         if (err.type === 'unavailable-id') {
-            myPeerId = 'ludo-' + Math.random().toString(36).substring(2, 9);
+            myPeerId = 'ludo-' + Math.random().toString(36).substring(2, 10);
             localStorage.setItem('ludo_my_peer_id', myPeerId);
-            setTimeout(bootHostNetwork, 500);
+            setTimeout(bootHostNetwork, 400);
         }
     });
 }
 
 function handleIncomingClient(conn) {
-    const setupClient = () => {
-        // Check if this peer already has a seat (reconnecting player)
-        const existingSlot = gameState.players.findIndex(p => p.peerId === conn.peer);
-
-        if (existingSlot === -1) {
-            // Find next open seat (1: Green, 2: Yellow, 3: Blue)
-            const openSlot = gameState.players.findIndex((p, idx) => idx > 0 && p.type === 'off');
-            if (openSlot === -1 || clientConnections.size >= MAX_ROOM_PLAYERS - 1) {
-                conn.send({ type: 'room-full' });
-                setTimeout(() => conn.close(), 300);
-                return;
-            }
-            gameState.players[openSlot] = {
-                color: COLORS[openSlot],
-                name: 'Player ' + (openSlot + 1),
-                peerId: conn.peer,
-                type: 'human',
-                tokens: [-1, -1, -1, -1]
-            };
-        }
-
-        clientConnections.set(conn.peer, conn);
-        broadcastRoomState();
+    const onOpen = () => {
+        // Ask client immediately for their persistent deviceId & playerName
+        try {
+            conn.send({ type: 'who-are-you' });
+        } catch (e) {}
     };
 
-    if (conn.open) setupClient();
-    else conn.on('open', setupClient);
+    if (conn.open) onOpen();
+    else conn.on('open', onOpen);
 
     conn.on('data', (data) => {
         if (!data || typeof data !== 'object') return;
 
+        // 1. Client sends identity (deviceId + playerName)
         if (data.type === 'join-info') {
-            const slot = gameState.players.findIndex(p => p.peerId === conn.peer);
-            if (slot !== -1 && data.deviceName) {
-                gameState.players[slot].name = String(data.deviceName).slice(0, 18);
-                showToast(`${gameState.players[slot].name} joined (${COLOR_LABELS[slot]})`);
+            const clientDeviceId = String(data.deviceId || conn.peer).trim();
+            const clientName = String(data.deviceName || 'Player').trim().slice(0, 18);
+
+            // Check if this Device ID already owns a locked seat (Reconnect / Resume!)
+            let slot = gameState.players.findIndex(p => p.deviceId === clientDeviceId);
+
+            if (slot !== -1) {
+                // Reclaiming existing seat & full game progress
+                const oldConn = deviceConnections.get(clientDeviceId);
+                if (oldConn && oldConn !== conn) {
+                    try { oldConn.close(); } catch (e) {}
+                }
+                gameState.players[slot].name = clientName;
+                gameState.players[slot].peerId = conn.peer;
+                gameState.players[slot].online = true;
+                gameState.players[slot].type = 'human';
+
+                deviceConnections.set(clientDeviceId, conn);
+                peerToDeviceMap.set(conn.peer, clientDeviceId);
+
+                showToast(`${clientName} reconnected (${COLOR_LABELS[slot]})`);
                 broadcastRoomState();
+                return;
             }
+
+            // New player joining: find an open seat (1: Green, 2: Yellow, 3: Blue)
+            // If match hasn't started, prefer 'off' slots first, then 'ai' slots
+            slot = gameState.players.findIndex((p, idx) => idx > 0 && !p.deviceId && p.type === 'off');
+            if (slot === -1 && !gameState.started) {
+                slot = gameState.players.findIndex((p, idx) => idx > 0 && !p.deviceId && p.type === 'ai');
+            }
+
+            if (slot === -1) {
+                try { conn.send({ type: 'room-full' }); } catch (e) {}
+                setTimeout(() => { try { conn.close(); } catch (e) {} }, 300);
+                return;
+            }
+
+            gameState.players[slot] = {
+                color: COLORS[slot],
+                name: clientName,
+                deviceId: clientDeviceId,
+                peerId: conn.peer,
+                online: true,
+                type: 'human',
+                tokens: [-1, -1, -1, -1]
+            };
+
+            deviceConnections.set(clientDeviceId, conn);
+            peerToDeviceMap.set(conn.peer, clientDeviceId);
+
+            showToast(`${clientName} joined as ${COLOR_LABELS[slot]}!`);
+            broadcastRoomState();
             return;
         }
 
-        // Client requested a dice roll
+        // Identify sender's seat by Device ID first, then Peer ID
+        const senderDeviceId = peerToDeviceMap.get(conn.peer);
+        let seatIdx = senderDeviceId
+            ? gameState.players.findIndex(p => p.deviceId === senderDeviceId)
+            : gameState.players.findIndex(p => p.peerId === conn.peer);
+
+        if (seatIdx === -1) return;
+
+        // 2. Client requested a dice roll
         if (data.type === 'req-roll') {
-            const seatIdx = gameState.players.findIndex(p => p.peerId === conn.peer);
-            if (seatIdx !== -1 && gameState.turn === seatIdx && !gameState.hasRolled) {
+            if (gameState.turn === seatIdx && !gameState.hasRolled) {
                 animateDiceAndRoll(seatIdx);
             }
             return;
         }
 
-        // Client requested a token move
+        // 3. Client requested a token move
         if (data.type === 'req-move') {
-            const seatIdx = gameState.players.findIndex(p => p.peerId === conn.peer);
-            if (seatIdx !== -1 && gameState.turn === seatIdx && gameState.hasRolled) {
+            if (gameState.turn === seatIdx && gameState.hasRolled) {
                 executeMoveToken(seatIdx, data.tokenIdx);
             }
             return;
@@ -147,21 +191,23 @@ function handleIncomingClient(conn) {
     });
 
     conn.on('close', () => {
-        clientConnections.delete(conn.peer);
-        const slot = gameState.players.findIndex(p => p.peerId === conn.peer);
+        const devId = peerToDeviceMap.get(conn.peer);
+        peerToDeviceMap.delete(conn.peer);
+
+        if (devId && deviceConnections.get(devId) === conn) {
+            deviceConnections.delete(devId);
+        }
+
+        const slot = devId
+            ? gameState.players.findIndex(p => p.deviceId === devId)
+            : gameState.players.findIndex(p => p.peerId === conn.peer);
+
         if (slot !== -1) {
             const leftName = gameState.players[slot].name;
-            if (!gameState.started) {
-                // Free up the seat if in lobby
-                gameState.players[slot] = {
-                    color: COLORS[slot],
-                    name: COLOR_LABELS[slot],
-                    peerId: null,
-                    type: 'off',
-                    tokens: [-1, -1, -1, -1]
-                };
-            }
-            showToast(`${leftName} disconnected`);
+            gameState.players[slot].online = false;
+
+            // Keep deviceId locked even in lobby or mid-game so re-scanning restores their exact seat & tokens!
+            showToast(`${leftName} disconnected (Seat locked for reconnect)`);
             broadcastRoomState();
         }
     });
@@ -171,6 +217,7 @@ function bootClientNetwork(targetHostId) {
     destroyNetwork();
     role = 'client';
     hostPeerId = targetHostId;
+    localStorage.setItem('ludo_last_host_id', targetHostId);
 
     updateLobbyStatus('Connecting to Host...', 'yellow');
     renderLobbyUI();
@@ -192,14 +239,14 @@ function bootClientNetwork(targetHostId) {
             if (role === 'client' && (!hostConn || !hostConn.open)) {
                 connectToHost();
             }
-        }, 3000);
+        }, 2500);
     });
 
     peer.on('error', (err) => {
         if (err.type === 'unavailable-id') {
-            myPeerId = 'ludo-' + Math.random().toString(36).substring(2, 9);
+            myPeerId = 'ludo-' + Math.random().toString(36).substring(2, 10);
             localStorage.setItem('ludo_my_peer_id', myPeerId);
-            setTimeout(() => bootClientNetwork(targetHostId), 500);
+            setTimeout(() => bootClientNetwork(targetHostId), 400);
         } else if (err.type === 'peer-unavailable') {
             updateLobbyStatus('Host offline or unreachable', 'yellow');
         }
@@ -213,13 +260,29 @@ function connectToHost() {
     const conn = peer.connect(hostPeerId, { reliable: true });
     hostConn = conn;
 
-    conn.on('open', () => {
+    const sendIdentity = () => {
         updateLobbyStatus('Connected to Host!', 'green');
-        conn.send({ type: 'join-info', deviceName: myDeviceName, peerId: myPeerId });
-    });
+        const dot = document.getElementById('game-conn-dot');
+        if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
+        try {
+            conn.send({
+                type: 'join-info',
+                deviceId: myDeviceId,
+                deviceName: myDeviceName,
+                peerId: myPeerId
+            });
+        } catch (e) {}
+    };
+
+    conn.on('open', sendIdentity);
 
     conn.on('data', (data) => {
         if (!data || typeof data !== 'object') return;
+
+        if (data.type === 'who-are-you') {
+            sendIdentity();
+            return;
+        }
 
         if (data.type === 'room-full') {
             showToast('Room is full (4/4 players)');
@@ -228,16 +291,26 @@ function connectToHost() {
         }
 
         if (data.type === 'sync-state') {
-            const wasStarted = gameState.started;
+            const prevTurn = gameState.turn;
+            const prevStarted = gameState.started;
             gameState = data.state;
+
+            const dot = document.getElementById('game-conn-dot');
+            if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0';
 
             if (data.soundEvent) {
                 playSound(data.soundEvent);
             }
 
             if (gameState.started || gameState.winners.length > 0) {
-                if (!wasStarted) showGameScreen();
+                if (!prevStarted) showGameScreen();
                 renderGameUI();
+
+                // Notify client clearly if it just became their turn
+                const mySeat = getMySeatIndex();
+                if (gameState.started && mySeat !== -1 && gameState.turn === mySeat && !gameState.hasRolled && prevTurn !== mySeat) {
+                    if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+                }
             } else {
                 showLobbyScreen();
                 renderLobbyUI();
@@ -246,20 +319,22 @@ function connectToHost() {
     });
 
     conn.on('close', () => {
-        updateLobbyStatus('Disconnected from Host • Reconnecting...', 'yellow');
+        updateLobbyStatus('Disconnected • Reconnecting or Re-scan QR...', 'yellow');
         const dot = document.getElementById('game-conn-dot');
         if (dot) dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0';
     });
 }
 
 function broadcastRoomState(soundEvent = null) {
+    saveHostGameBackup();
+
     if (role === 'host') {
         const payload = {
             type: 'sync-state',
             state: gameState,
             soundEvent: soundEvent
         };
-        clientConnections.forEach((conn) => {
+        deviceConnections.forEach((conn) => {
             if (conn && conn.open) {
                 try { conn.send(payload); } catch (e) {}
             }
@@ -281,7 +356,14 @@ function syncAndRenderGame(soundEvent = null) {
 
 function sendActionToHost(payload) {
     if (role === 'client' && hostConn && hostConn.open) {
-        hostConn.send(payload);
+        try {
+            hostConn.send(payload);
+        } catch (e) {
+            showToast('Connection unstable, retrying...');
+        }
+    } else if (role === 'client') {
+        showToast('Reconnecting to Host...');
+        connectToHost();
     }
 }
 
@@ -290,8 +372,9 @@ function destroyNetwork() {
         clearInterval(reconnectTimer);
         reconnectTimer = null;
     }
-    clientConnections.forEach(c => { try { c.close(); } catch (e) {} });
-    clientConnections.clear();
+    deviceConnections.forEach(c => { try { c.close(); } catch (e) {} });
+    deviceConnections.clear();
+    peerToDeviceMap.clear();
     if (hostConn) {
         try { hostConn.close(); } catch (e) {}
         hostConn = null;

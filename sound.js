@@ -1,5 +1,5 @@
 /**
- * sound.js — Lightweight Web Audio API Synthesizer (Zero External Audio Files)
+ * sound.js — Lightweight Web Audio API Synthesizer
  */
 let audioCtx = null;
 let isMuted = localStorage.getItem('ludo_muted') === 'true';
@@ -63,5 +63,8 @@ function playSound(event) {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
             setTimeout(() => playTone(f, 'triangle', 0.28, 0.16), idx * 120);
         });
+    } else if (event === 'turn') {
+        playTone(660, 'sine', 0.11, 0.14);
+        setTimeout(() => playTone(880, 'sine', 0.15, 0.14), 90);
     }
 }

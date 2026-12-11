@@ -1,19 +1,20 @@
 /**
- * app.js — Lobby Controller, QR Scanner/Generator, 15x15 Board Renderer & Turn UI
+ * app.js — Name Gate, Persistent Device Identity, QR Scanner/Generator & 15x15 Board UI
  */
 let html5QrCode = null;
 let toastTimer = null;
 
-// Identity
-const titles = ["Apex", "Alpha", "Titan", "Prime", "Royal", "Elite", "Vortex", "Blaze", "Victor", "Zenith"];
-const ranks = ["King", "Boss", "Legend", "Champion", "Maverick", "Ace", "Chief", "Phantom", "Striker", "Conqueror"];
-
-let myDeviceName = (localStorage.getItem('ludo_device_name') || '').trim();
-if (!myDeviceName) {
-    myDeviceName = `${titles[Math.floor(Math.random() * titles.length)]}-${ranks[Math.floor(Math.random() * ranks.length)]}`;
-    localStorage.setItem('ludo_device_name', myDeviceName);
+// 1. Persistent Device ID (Locks the player's seat across disconnects/re-scans)
+let myDeviceId = (localStorage.getItem('ludo_device_id') || '').trim();
+if (!myDeviceId) {
+    myDeviceId = 'dev-' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+    localStorage.setItem('ludo_device_id', myDeviceId);
 }
 
+// 2. Persistent Player Name (Prompted on first visit if not saved)
+let myDeviceName = (localStorage.getItem('ludo_device_name') || '').trim();
+
+// 3. PeerJS Network ID
 let myPeerId = (localStorage.getItem('ludo_my_peer_id') || '').trim();
 if (!myPeerId || !myPeerId.startsWith('ludo-')) {
     myPeerId = 'ludo-' + Math.random().toString(36).substring(2, 10);
@@ -29,6 +30,37 @@ function showToast(msg) {
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+/**
+ * FIRST-TIME / EDIT PLAYER NAME FLOW
+ */
+function openNameEditor() {
+    const setupScreen = document.getElementById('name-setup-screen');
+    const input = document.getElementById('player-name-input');
+    if (input) input.value = myDeviceName || '';
+    document.getElementById('home-screen').classList.add('hidden');
+    setupScreen.classList.remove('hidden');
+    setTimeout(() => input?.focus(), 100);
+}
+
+function submitPlayerName(event) {
+    if (event) event.preventDefault();
+    const input = document.getElementById('player-name-input');
+    const clean = (input?.value || '').trim().slice(0, 18);
+    if (!clean) {
+        showToast('Please enter your name');
+        return;
+    }
+    myDeviceName = clean;
+    localStorage.setItem('ludo_device_name', myDeviceName);
+
+    const label = document.getElementById('my-device-label');
+    if (label) label.innerText = myDeviceName;
+
+    document.getElementById('name-setup-screen').classList.add('hidden');
+    showHomeScreen();
+    showToast(`Welcome, ${myDeviceName}!`);
 }
 
 /**
@@ -68,9 +100,7 @@ function generateQR(text, containerId) {
 function openQRModal() {
     if (hostPeerId) generateQR(hostPeerId, 'modal-qrcode-container');
     const dialog = document.getElementById('qr-dialog');
-    if (dialog) {
-        dialog.style.display = 'flex';
-    }
+    if (dialog) dialog.style.display = 'flex';
 }
 
 function closeQRModal() {
@@ -79,6 +109,11 @@ function closeQRModal() {
 }
 
 async function startScanQR() {
+    if (!myDeviceName) {
+        openNameEditor();
+        return;
+    }
+    ensureAudio();
     const modal = document.getElementById('scanner-modal');
     const statusEl = document.getElementById('scanner-status');
     modal.style.display = 'flex';
@@ -144,6 +179,7 @@ async function stopScanQR() {
  * NAVIGATION & LOBBY MANAGEMENT
  */
 function showHomeScreen() {
+    document.getElementById('name-setup-screen').classList.add('hidden');
     document.getElementById('home-screen').classList.remove('hidden');
     document.getElementById('lobby-screen').classList.add('hidden');
     document.getElementById('game-screen').classList.add('hidden');
@@ -151,6 +187,7 @@ function showHomeScreen() {
 }
 
 function showLobbyScreen() {
+    document.getElementById('name-setup-screen').classList.add('hidden');
     document.getElementById('home-screen').classList.add('hidden');
     document.getElementById('lobby-screen').classList.remove('hidden');
     document.getElementById('game-screen').classList.add('hidden');
@@ -158,6 +195,7 @@ function showLobbyScreen() {
 }
 
 function showGameScreen() {
+    document.getElementById('name-setup-screen').classList.add('hidden');
     document.getElementById('home-screen').classList.add('hidden');
     document.getElementById('lobby-screen').classList.add('hidden');
     document.getElementById('game-screen').classList.remove('hidden');
@@ -165,18 +203,28 @@ function showGameScreen() {
 }
 
 function startCreateRoom() {
+    if (!myDeviceName) {
+        openNameEditor();
+        return;
+    }
     ensureAudio();
     showLobbyScreen();
     bootHostNetwork();
 }
 
 function startOfflinePassAndPlay() {
+    if (!myDeviceName) {
+        openNameEditor();
+        return;
+    }
     ensureAudio();
     destroyNetwork();
     role = 'offline';
     hostPeerId = null;
     gameState = createInitialGameState();
-    gameState.players[0].name = myDeviceName + ' (Red)';
+    gameState.players[0].name = myDeviceName;
+    gameState.players[0].deviceId = myDeviceId;
+    gameState.players[0].online = true;
     gameState.players[0].type = 'human';
     gameState.players[1].name = 'Green';
     gameState.players[1].type = 'human';
@@ -230,14 +278,16 @@ function renderLobbyUI() {
 
     slotsList.innerHTML = '';
     gameState.players.forEach((p, idx) => {
-        const isRemoteClient = (role === 'host' && idx > 0 && p.peerId !== null);
+        const isRemoteClient = (role === 'host' && idx > 0 && p.deviceId !== null);
         const canToggle = (role === 'offline') || (role === 'host' && idx > 0 && !isRemoteClient);
 
         let statusBadge = '';
-        if (p.peerId === myPeerId && role !== 'offline') {
+        if (p.deviceId === myDeviceId && role !== 'offline') {
             statusBadge = `<span class="text-[10px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-bold">YOU</span>`;
-        } else if (isRemoteClient) {
-            statusBadge = `<span class="text-[10px] bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full font-bold">QR JOINED</span>`;
+        } else if (p.deviceId) {
+            statusBadge = p.online
+                ? `<span class="text-[10px] bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full font-bold">ONLINE</span>`
+                : `<span class="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-bold">SEAT LOCKED</span>`;
         } else if (p.type === 'ai') {
             statusBadge = `<span class="text-[10px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-full font-bold">AI BOT</span>`;
         } else if (p.type === 'off') {
@@ -254,27 +304,54 @@ function renderLobbyUI() {
                 <span class="font-semibold text-sm text-white truncate">${escapeHTML(p.name)}</span>
                 ${statusBadge}
             </div>
-            ${canToggle ? `
-                <button type="button" onclick="cycleSlotMode(${idx})" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold shrink-0">
-                    ${p.type === 'off' ? '+ Add AI' : (p.type === 'ai' ? 'AI → Off' : 'Human → AI')}
-                </button>
-            ` : ''}
+            <div class="flex items-center gap-1.5 shrink-0">
+                ${isRemoteClient ? `
+                    <button type="button" onclick="kickSlot(${idx})" title="Free Seat" class="text-xs px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 font-semibold">
+                        Free
+                    </button>
+                ` : ''}
+                ${canToggle ? `
+                    <button type="button" onclick="cycleSlotMode(${idx})" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold">
+                        ${p.type === 'off' ? '+ Add AI' : (p.type === 'ai' ? 'AI → Off' : 'Human → AI')}
+                    </button>
+                ` : ''}
+            </div>
         `;
         slotsList.appendChild(row);
     });
+}
+
+function kickSlot(idx) {
+    if (role !== 'host' || idx === 0) return;
+    const p = gameState.players[idx];
+    if (p.deviceId) {
+        const conn = deviceConnections.get(p.deviceId);
+        if (conn) {
+            try { conn.close(); } catch (e) {}
+            deviceConnections.delete(p.deviceId);
+        }
+    }
+    gameState.players[idx] = {
+        color: COLORS[idx],
+        name: COLOR_LABELS[idx],
+        deviceId: null,
+        peerId: null,
+        online: false,
+        type: 'off',
+        tokens: [-1, -1, -1, -1]
+    };
+    broadcastRoomState();
 }
 
 function cycleSlotMode(idx) {
     if (!isHostOrLocal()) return;
     const p = gameState.players[idx];
     if (role === 'host') {
-        // In online host mode, empty slots can toggle between 'off' and 'ai'
-        if (p.peerId) return;
+        if (p.deviceId) return;
         p.type = (p.type === 'off') ? 'ai' : 'off';
         p.name = p.type === 'ai' ? `${COLOR_LABELS[idx]} Bot` : COLOR_LABELS[idx];
         broadcastRoomState();
     } else {
-        // Offline single device mode: human -> ai -> off
         const order = ['human', 'ai', 'off'];
         const next = order[(order.indexOf(p.type) + 1) % order.length];
         p.type = next;
@@ -336,7 +413,6 @@ function buildBoardGridIfNeeded() {
             cell.id = `cell-${r}-${c}`;
             cell.className = 'ludo-cell';
 
-            // 4 Corner Yards
             if (r < 6 && c < 6) {
                 cell.classList.add('cell-red');
                 if (r >= 1 && r <= 4 && c >= 1 && c <= 4) cell.style.backgroundColor = '#ffffff';
@@ -350,7 +426,6 @@ function buildBoardGridIfNeeded() {
                 cell.classList.add('cell-blue');
                 if (r >= 10 && r <= 13 && c >= 1 && c <= 4) cell.style.backgroundColor = '#ffffff';
             } else if (r >= 6 && r <= 8 && c >= 6 && c <= 8) {
-                // 3x3 Center Home Triangle
                 if (r === 7 && c === 7) cell.classList.add('cell-home-center');
                 else if (r === 6 && c === 7) cell.classList.add('cell-green');
                 else if (r === 7 && c === 8) cell.classList.add('cell-yellow');
@@ -358,7 +433,6 @@ function buildBoardGridIfNeeded() {
                 else if (r === 7 && c === 6) cell.classList.add('cell-red');
                 else cell.classList.add('cell-home-center');
             } else {
-                // Colored Start Cells & Home Stretches
                 if ((r === 6 && c === 1) || (r === 7 && c >= 1 && c <= 5)) cell.classList.add('cell-red');
                 else if ((r === 1 && c === 8) || (c === 7 && r >= 1 && r <= 5)) cell.classList.add('cell-green');
                 else if ((r === 8 && c === 13) || (r === 7 && c >= 9 && c <= 13)) cell.classList.add('cell-yellow');
@@ -381,13 +455,17 @@ function renderGameUI() {
     const mySeat = getMySeatIndex();
     const isMyTurn = (role === 'offline')
         ? (gameState.started && gameState.players[gameState.turn].type === 'human')
-        : (gameState.started && mySeat === gameState.turn);
+        : (gameState.started && mySeat !== -1 && mySeat === gameState.turn);
 
     // Header Badge
     const modeBadge = document.getElementById('game-mode-badge');
     if (modeBadge) {
-        if (role === 'offline') modeBadge.innerText = 'Local / AI Match';
-        else modeBadge.innerText = `${role === 'host' ? 'Host' : 'Player'} • ${mySeat !== -1 ? COLOR_LABELS[mySeat] : 'Spectator'}`;
+        if (role === 'offline') {
+            modeBadge.innerText = 'Local / AI Match';
+        } else {
+            const seatColor = mySeat !== -1 ? COLOR_LABELS[mySeat] : 'Syncing...';
+            modeBadge.innerText = `${myDeviceName} (${seatColor})`;
+        }
     }
 
     const qrBtn = document.getElementById('ingame-qr-btn');
@@ -402,12 +480,16 @@ function renderGameUI() {
 
         const homeCount = p.tokens.filter(t => t === 56).length;
         const rankIdx = gameState.winners.indexOf(idx);
-        const rankStr = rankIdx !== -1 ? `🏆 #${rankIdx + 1}` : (p.type === 'off' ? 'Empty' : `${homeCount}/4 Home`);
+        const connDot = (p.deviceId && role !== 'offline')
+            ? `<span class="w-1.5 h-1.5 rounded-full ${p.online ? 'bg-emerald-400' : 'bg-amber-400'} shrink-0"></span>`
+            : '';
+        const rankStr = rankIdx !== -1 ? `🏆 #${rankIdx + 1}` : (p.type === 'off' ? 'Empty' : `${homeCount}/4`);
 
         hud.innerHTML = `
-            <div class="flex items-center gap-2 min-w-0">
-                <span class="w-3 h-3 rounded-full shrink-0" style="background:${COLOR_HEX[p.color]}"></span>
+            <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-3 h-3 rounded-full shrink-0 border border-white/40" style="background:${COLOR_HEX[p.color]}"></span>
                 <span class="text-xs font-bold text-white truncate">${escapeHTML(p.name)}</span>
+                ${connDot}
             </div>
             <span class="text-[10px] font-semibold text-slate-300 shrink-0">${rankStr}</span>
         `;
@@ -453,23 +535,42 @@ function renderGameUI() {
         cell.appendChild(stack);
     });
 
-    // Turn & Dice Footer
+    // Turn & Dice Footer with clear "YOUR TURN" indicator on active phone
     const turnEl = document.getElementById('turn-indicator');
     const subEl = document.getElementById('turn-subtext');
     const diceBtn = document.getElementById('dice-btn');
     const diceFace = document.getElementById('dice-face');
+    const turnPill = document.getElementById('your-turn-pill');
+    const footer = document.getElementById('turn-footer');
+
+    if (turnPill) {
+        if (isMyTurn) turnPill.classList.remove('hidden');
+        else turnPill.classList.add('hidden');
+    }
+
+    if (footer) {
+        footer.style.borderTopColor = isMyTurn ? '#10b981' : 'rgba(255,255,255,0.1)';
+    }
 
     if (turnEl) {
-        turnEl.innerText = gameState.statusMsg;
+        turnEl.innerText = isMyTurn ? `Your Turn (${COLOR_LABELS[gameState.turn]})` : gameState.statusMsg;
         turnEl.style.color = COLOR_HEX[gameState.players[gameState.turn]?.color] || '#ffffff';
     }
-    if (subEl) subEl.innerText = gameState.subMsg;
+    if (subEl) {
+        if (isMyTurn && !gameState.hasRolled) {
+            subEl.innerText = 'Tap the dice on your screen to roll!';
+        } else {
+            subEl.innerText = gameState.subMsg;
+        }
+    }
 
     if (diceFace) {
         diceFace.innerText = gameState.dice ? DICE_ICONS[gameState.dice] : '🎲';
     }
     if (diceBtn) {
-        diceBtn.disabled = !(isMyTurn && !gameState.hasRolled);
+        const canRollNow = isMyTurn && !gameState.hasRolled;
+        diceBtn.disabled = !canRollNow;
+        diceBtn.classList.toggle('dice-active-ready', canRollNow);
     }
 
     // Winner Modal
@@ -496,16 +597,17 @@ function onDiceButtonClick() {
     ensureAudio();
     const mySeat = getMySeatIndex();
     if (role === 'client') {
-        if (mySeat !== gameState.turn || gameState.hasRolled) return;
+        if (mySeat === -1 || mySeat !== gameState.turn || gameState.hasRolled) return;
         const diceFace = document.getElementById('dice-face');
         diceFace.classList.add('dice-rolling');
+        playSound('dice');
         setTimeout(() => diceFace.classList.remove('dice-rolling'), 350);
         sendActionToHost({ type: 'req-roll' });
         return;
     }
 
     const activeIdx = (role === 'offline') ? gameState.turn : mySeat;
-    if (activeIdx !== gameState.turn || gameState.hasRolled) return;
+    if (activeIdx === -1 || activeIdx !== gameState.turn || gameState.hasRolled) return;
     animateDiceAndRoll(activeIdx);
 }
 
@@ -558,7 +660,12 @@ async function installPWA() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-    const label = document.getElementById('my-device-label');
-    if (label) label.innerText = myDeviceName;
     updateSoundIcon();
+    const label = document.getElementById('my-device-label');
+    if (myDeviceName) {
+        if (label) label.innerText = myDeviceName;
+        showHomeScreen();
+    } else {
+        openNameEditor();
+    }
 });
