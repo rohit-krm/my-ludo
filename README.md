@@ -1,6 +1,7 @@
-# Zap Ludo v2 (4-Player QR WebRTC Multiplayer)
+# Zap Ludo v3 (4-Player QR WebRTC Multiplayer)
 
-## Key Updates in v2
-- **First-Time Name Setup & Local Cache:** Prompts every player to enter and save their name in `localStorage` on first visit (editable anytime from the home screen badge), showing each player's real name across all 4 devices upon scanning.
-- **Reliable Turn Activation Across Devices:** Fixed race conditions where the client's `join-info` packet arrived before the Host's `conn.on('data')` listener attached. Added a `who-are-you` handshake and `YOUR TURN` pulse badge + vibration on the active player's screen.
-- **Persistent Device ID Seat Locking:** Every device generates a permanent `ludo_device_id`. If a player disconnects mid-game, their seat and token progress stay locked on the Host. Re-scanning the Host's QR code immediately restores their exact color, tokens, and turn state.
+## Key Updates in v3
+- **Smart Frequent-6 Dice Engine (`ludo-engine.js`):**
+  - **Fast Opening Boost:** When all 4 tokens are inside the yard, probability of rolling a `6` is boosted to **~46%**, and if 2 consecutive rolls miss, the **3rd roll guarantees a `6`** so players open quickly.
+  - **Active Play Frequency:** During normal gameplay, `6` probability is **~30%** (with a pity guarantee after 4 dry rolls), while still respecting the 3-consecutive-6s forfeit rule.
+- **Snappier UI & Animations (`styles.css`, `app.js`, `sound.js`):** Faster dice shake (240ms), snappy turn handoffs, token pop-in animations, and celebratory sound + pulse when rolling a `6`.

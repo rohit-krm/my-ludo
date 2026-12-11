@@ -1,17 +1,18 @@
 /**
- * app.js — Name Gate, Persistent Device Identity, QR Scanner/Generator & 15x15 Board UI
+ * app.js — Name Gate, Persistent Device Identity, QR Scanner/Generator & Smooth 15x15 Board UI
  */
 let html5QrCode = null;
 let toastTimer = null;
+let lastRenderedDice = null;
 
-// 1. Persistent Device ID (Locks the player's seat across disconnects/re-scans)
+// 1. Persistent Device ID
 let myDeviceId = (localStorage.getItem('ludo_device_id') || '').trim();
 if (!myDeviceId) {
     myDeviceId = 'dev-' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
     localStorage.setItem('ludo_device_id', myDeviceId);
 }
 
-// 2. Persistent Player Name (Prompted on first visit if not saved)
+// 2. Persistent Player Name
 let myDeviceName = (localStorage.getItem('ludo_device_name') || '').trim();
 
 // 3. PeerJS Network ID
@@ -29,7 +30,7 @@ function showToast(msg) {
     el.innerText = msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2500);
 }
 
 /**
@@ -338,6 +339,7 @@ function kickSlot(idx) {
         peerId: null,
         online: false,
         type: 'off',
+        rollsSinceSix: 0,
         tokens: [-1, -1, -1, -1]
     };
     broadcastRoomState();
@@ -374,6 +376,7 @@ function hostStartMatch() {
     gameState.hasRolled = false;
     gameState.consecutiveSixes = 0;
     gameState.winners = [];
+    gameState.players.forEach(p => { p.rollsSinceSix = 0; });
     gameState.statusMsg = `${gameState.players[firstTurn].name}'s Turn`;
     gameState.subMsg = 'Tap dice to roll';
 
@@ -388,7 +391,10 @@ function resetMatch() {
         return;
     }
     document.getElementById('winner-modal').classList.add('hidden');
-    gameState.players.forEach(p => { p.tokens = [-1, -1, -1, -1]; });
+    gameState.players.forEach(p => {
+        p.tokens = [-1, -1, -1, -1];
+        p.rollsSinceSix = 0;
+    });
     hostStartMatch();
 }
 
@@ -535,7 +541,7 @@ function renderGameUI() {
         cell.appendChild(stack);
     });
 
-    // Turn & Dice Footer with clear "YOUR TURN" indicator on active phone
+    // Turn & Dice Footer
     const turnEl = document.getElementById('turn-indicator');
     const subEl = document.getElementById('turn-subtext');
     const diceBtn = document.getElementById('dice-btn');
@@ -558,7 +564,7 @@ function renderGameUI() {
     }
     if (subEl) {
         if (isMyTurn && !gameState.hasRolled) {
-            subEl.innerText = 'Tap the dice on your screen to roll!';
+            subEl.innerText = 'Tap dice to roll!';
         } else {
             subEl.innerText = gameState.subMsg;
         }
@@ -566,7 +572,15 @@ function renderGameUI() {
 
     if (diceFace) {
         diceFace.innerText = gameState.dice ? DICE_ICONS[gameState.dice] : '🎲';
+        if (gameState.dice === 6 && lastRenderedDice !== 6) {
+            diceFace.classList.remove('dice-six-pop');
+            void diceFace.offsetWidth;
+            diceFace.classList.add('dice-six-pop');
+            playSound('six');
+        }
+        lastRenderedDice = gameState.dice;
     }
+
     if (diceBtn) {
         const canRollNow = isMyTurn && !gameState.hasRolled;
         diceBtn.disabled = !canRollNow;
@@ -601,7 +615,7 @@ function onDiceButtonClick() {
         const diceFace = document.getElementById('dice-face');
         diceFace.classList.add('dice-rolling');
         playSound('dice');
-        setTimeout(() => diceFace.classList.remove('dice-rolling'), 350);
+        setTimeout(() => diceFace.classList.remove('dice-rolling'), 260);
         sendActionToHost({ type: 'req-roll' });
         return;
     }
@@ -621,7 +635,7 @@ function animateDiceAndRoll(playerIdx) {
         if (executeRollDice(playerIdx)) {
             syncAndRenderGame(null);
         }
-    }, 320);
+    }, 240);
 }
 
 function onTokenClick(playerIdx, tokenIdx) {

@@ -60,7 +60,7 @@ html, body {
 /* Board Cells */
 .ludo-cell {
     position: relative;
-    border: 0.5px solid rgba(100, 116, 139, 0.35);
+    border: 0.5px solid rgba(100, 116, 139, 0.32);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -91,7 +91,7 @@ html, body {
     pointer-events: none;
 }
 
-/* Tokens */
+/* Smooth Token Transitions & Pop Animation */
 .token-stack {
     position: relative;
     width: 100%;
@@ -104,21 +104,28 @@ html, body {
     z-index: 10;
 }
 
+@keyframes tokenLand {
+    0% { transform: scale(0.75); }
+    65% { transform: scale(1.12); }
+    100% { transform: scale(1); }
+}
+
 .ludo-token {
-    width: 74%;
-    height: 74%;
-    max-width: 22px;
-    max-height: 22px;
+    width: 76%;
+    height: 76%;
+    max-width: 23px;
+    max-height: 23px;
     border-radius: 9999px;
     border: 2px solid #ffffff;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.5);
-    transition: transform 0.15s ease;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.55);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+    animation: tokenLand 0.2s ease-out;
     cursor: default;
 }
 
 .token-stack.multi .ludo-token {
-    width: 44%;
-    height: 44%;
+    width: 45%;
+    height: 45%;
     border-width: 1.5px;
 }
 
@@ -129,42 +136,42 @@ html, body {
 
 @keyframes tokenPulse {
     0%, 100% { transform: scale(1); box-shadow: 0 0 0 2px #ffffff, 0 0 10px 3px rgba(16, 185, 129, 0.95); }
-    50% { transform: scale(1.24); box-shadow: 0 0 0 2.5px #fef08a, 0 0 14px 4px rgba(250, 204, 21, 1); }
+    50% { transform: scale(1.26); box-shadow: 0 0 0 2.5px #fef08a, 0 0 15px 5px rgba(250, 204, 21, 1); }
 }
 
 .token-movable {
     cursor: pointer !important;
-    animation: tokenPulse 0.8s infinite ease-in-out;
+    animation: tokenPulse 0.75s infinite ease-in-out;
     z-index: 25;
 }
 
 /* Player HUD Cards */
 .player-hud {
     border-radius: 14px;
-    padding: 6px 10px;
+    padding: 7px 11px;
     background: rgba(30, 41, 59, 0.85);
     border: 1.5px solid rgba(255, 255, 255, 0.1);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    transition: all 0.2s ease;
+    transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .player-hud.active-turn {
     background: rgba(15, 23, 42, 0.98);
-    transform: translateY(-1px);
+    transform: translateY(-1px) scale(1.01);
 }
 
-.hud-red.active-turn { border-color: #ef4444; box-shadow: 0 0 12px rgba(239, 68, 68, 0.35); }
-.hud-green.active-turn { border-color: #22c55e; box-shadow: 0 0 12px rgba(34, 197, 94, 0.35); }
-.hud-yellow.active-turn { border-color: #eab308; box-shadow: 0 0 12px rgba(234, 179, 8, 0.35); }
-.hud-blue.active-turn { border-color: #3b82f6; box-shadow: 0 0 12px rgba(59, 130, 246, 0.35); }
+.hud-red.active-turn { border-color: #ef4444; box-shadow: 0 0 14px rgba(239, 68, 68, 0.4); }
+.hud-green.active-turn { border-color: #22c55e; box-shadow: 0 0 14px rgba(34, 197, 94, 0.4); }
+.hud-yellow.active-turn { border-color: #eab308; box-shadow: 0 0 14px rgba(234, 179, 8, 0.4); }
+.hud-blue.active-turn { border-color: #3b82f6; box-shadow: 0 0 14px rgba(59, 130, 246, 0.4); }
 
 /* Dice Button */
 .dice-box {
-    width: 56px;
-    height: 56px;
+    width: 58px;
+    height: 58px;
     border-radius: 16px;
     background: linear-gradient(145deg, #ffffff, #e2e8f0);
     color: #0f172a;
@@ -173,28 +180,28 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 28px;
+    font-size: 30px;
     font-weight: 900;
     cursor: pointer;
-    transition: transform 0.12s ease, opacity 0.2s ease;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, box-shadow 0.2s ease;
     shrink: 0;
 }
 
 @keyframes diceReadyPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); transform: scale(1); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); transform: scale(1); }
     50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); transform: scale(1.06); }
 }
 
 .dice-box.dice-active-ready {
-    animation: diceReadyPulse 1.3s infinite ease-in-out;
+    animation: diceReadyPulse 1.2s infinite ease-in-out;
 }
 
 .dice-box:active:not(:disabled) {
-    transform: scale(0.92);
+    transform: scale(0.9);
 }
 
 .dice-box:disabled {
-    opacity: 0.4;
+    opacity: 0.42;
     border-color: #475569;
     box-shadow: none;
     cursor: not-allowed;
@@ -203,12 +210,22 @@ html, body {
 
 @keyframes diceShake {
     0% { transform: rotate(0deg) scale(1.05); }
-    25% { transform: rotate(-16deg) scale(1.12); }
-    50% { transform: rotate(16deg) scale(1.12); }
-    75% { transform: rotate(-10deg) scale(1.08); }
+    25% { transform: rotate(-18deg) scale(1.14); }
+    50% { transform: rotate(18deg) scale(1.14); }
+    75% { transform: rotate(-12deg) scale(1.08); }
     100% { transform: rotate(0deg) scale(1); }
 }
 
 .dice-rolling {
-    animation: diceShake 0.35s ease-in-out infinite !important;
+    animation: diceShake 0.28s ease-in-out infinite !important;
+}
+
+@keyframes sixCelebration {
+    0% { transform: scale(0.8); }
+    50% { transform: scale(1.25); color: #059669; }
+    100% { transform: scale(1); }
+}
+
+.dice-six-pop {
+    animation: sixCelebration 0.35s ease-out;
 }

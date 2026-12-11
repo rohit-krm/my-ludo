@@ -7,11 +7,9 @@ let peer = null;
 let role = 'offline'; // 'host' | 'client' | 'offline'
 let hostPeerId = null;
 
-// Host maps: deviceId -> DataConnection, and peerId -> deviceId
 const deviceConnections = new Map(); // deviceId -> DataConnection
 const peerToDeviceMap = new Map();   // peerId -> deviceId
 
-// Client maintains 1 DataConnection to Host
 let hostConn = null;
 let reconnectTimer = null;
 
@@ -21,7 +19,6 @@ function isHostOrLocal() {
 
 function getMySeatIndex() {
     if (role === 'offline') return gameState.turn;
-    // Match primarily by persistent Device ID so reconnects always keep the exact same seat
     let idx = gameState.players.findIndex(p => p.deviceId && p.deviceId === myDeviceId);
     if (idx === -1) {
         idx = gameState.players.findIndex(p => p.peerId && p.peerId === myPeerId);
@@ -42,6 +39,7 @@ function bootHostNetwork() {
         peerId: myPeerId,
         online: true,
         type: 'human',
+        rollsSinceSix: 0,
         tokens: [-1, -1, -1, -1]
     };
 
@@ -95,7 +93,6 @@ function bootHostNetwork() {
 
 function handleIncomingClient(conn) {
     const onOpen = () => {
-        // Ask client immediately for their persistent deviceId & playerName
         try {
             conn.send({ type: 'who-are-you' });
         } catch (e) {}
@@ -107,16 +104,13 @@ function handleIncomingClient(conn) {
     conn.on('data', (data) => {
         if (!data || typeof data !== 'object') return;
 
-        // 1. Client sends identity (deviceId + playerName)
         if (data.type === 'join-info') {
             const clientDeviceId = String(data.deviceId || conn.peer).trim();
             const clientName = String(data.deviceName || 'Player').trim().slice(0, 18);
 
-            // Check if this Device ID already owns a locked seat (Reconnect / Resume!)
             let slot = gameState.players.findIndex(p => p.deviceId === clientDeviceId);
 
             if (slot !== -1) {
-                // Reclaiming existing seat & full game progress
                 const oldConn = deviceConnections.get(clientDeviceId);
                 if (oldConn && oldConn !== conn) {
                     try { oldConn.close(); } catch (e) {}
@@ -134,8 +128,6 @@ function handleIncomingClient(conn) {
                 return;
             }
 
-            // New player joining: find an open seat (1: Green, 2: Yellow, 3: Blue)
-            // If match hasn't started, prefer 'off' slots first, then 'ai' slots
             slot = gameState.players.findIndex((p, idx) => idx > 0 && !p.deviceId && p.type === 'off');
             if (slot === -1 && !gameState.started) {
                 slot = gameState.players.findIndex((p, idx) => idx > 0 && !p.deviceId && p.type === 'ai');
@@ -154,6 +146,7 @@ function handleIncomingClient(conn) {
                 peerId: conn.peer,
                 online: true,
                 type: 'human',
+                rollsSinceSix: 0,
                 tokens: [-1, -1, -1, -1]
             };
 
@@ -165,7 +158,6 @@ function handleIncomingClient(conn) {
             return;
         }
 
-        // Identify sender's seat by Device ID first, then Peer ID
         const senderDeviceId = peerToDeviceMap.get(conn.peer);
         let seatIdx = senderDeviceId
             ? gameState.players.findIndex(p => p.deviceId === senderDeviceId)
@@ -173,7 +165,6 @@ function handleIncomingClient(conn) {
 
         if (seatIdx === -1) return;
 
-        // 2. Client requested a dice roll
         if (data.type === 'req-roll') {
             if (gameState.turn === seatIdx && !gameState.hasRolled) {
                 animateDiceAndRoll(seatIdx);
@@ -181,7 +172,6 @@ function handleIncomingClient(conn) {
             return;
         }
 
-        // 3. Client requested a token move
         if (data.type === 'req-move') {
             if (gameState.turn === seatIdx && gameState.hasRolled) {
                 executeMoveToken(seatIdx, data.tokenIdx);
@@ -205,8 +195,6 @@ function handleIncomingClient(conn) {
         if (slot !== -1) {
             const leftName = gameState.players[slot].name;
             gameState.players[slot].online = false;
-
-            // Keep deviceId locked even in lobby or mid-game so re-scanning restores their exact seat & tokens!
             showToast(`${leftName} disconnected (Seat locked for reconnect)`);
             broadcastRoomState();
         }
@@ -306,7 +294,6 @@ function connectToHost() {
                 if (!prevStarted) showGameScreen();
                 renderGameUI();
 
-                // Notify client clearly if it just became their turn
                 const mySeat = getMySeatIndex();
                 if (gameState.started && mySeat !== -1 && gameState.turn === mySeat && !gameState.hasRolled && prevTurn !== mySeat) {
                     if (navigator.vibrate) navigator.vibrate([60, 40, 60]);

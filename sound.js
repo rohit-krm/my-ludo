@@ -48,23 +48,26 @@ function playTone(freq, type, duration, gainVal = 0.12) {
 function playSound(event) {
     if (isMuted) return;
     if (event === 'dice') {
-        playTone(320, 'triangle', 0.08, 0.12);
-        setTimeout(() => playTone(480, 'triangle', 0.08, 0.12), 70);
+        playTone(340, 'triangle', 0.07, 0.12);
+        setTimeout(() => playTone(520, 'triangle', 0.07, 0.12), 60);
+    } else if (event === 'six') {
+        playTone(587.33, 'sine', 0.09, 0.15);
+        setTimeout(() => playTone(880, 'sine', 0.16, 0.16), 75);
     } else if (event === 'step') {
-        playTone(540, 'sine', 0.07, 0.1);
+        playTone(540, 'sine', 0.06, 0.1);
     } else if (event === 'capture') {
-        playTone(220, 'sawtooth', 0.15, 0.16);
-        setTimeout(() => playTone(140, 'sawtooth', 0.25, 0.18), 110);
+        playTone(220, 'sawtooth', 0.14, 0.16);
+        setTimeout(() => playTone(140, 'sawtooth', 0.24, 0.18), 100);
     } else if (event === 'home') {
-        playTone(523.25, 'sine', 0.12, 0.14);
-        setTimeout(() => playTone(659.25, 'sine', 0.12, 0.14), 100);
-        setTimeout(() => playTone(783.99, 'sine', 0.25, 0.16), 200);
+        playTone(523.25, 'sine', 0.11, 0.14);
+        setTimeout(() => playTone(659.25, 'sine', 0.11, 0.14), 90);
+        setTimeout(() => playTone(783.99, 'sine', 0.22, 0.16), 180);
     } else if (event === 'win') {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-            setTimeout(() => playTone(f, 'triangle', 0.28, 0.16), idx * 120);
+            setTimeout(() => playTone(f, 'triangle', 0.26, 0.16), idx * 110);
         });
     } else if (event === 'turn') {
-        playTone(660, 'sine', 0.11, 0.14);
-        setTimeout(() => playTone(880, 'sine', 0.15, 0.14), 90);
+        playTone(660, 'sine', 0.1, 0.13);
+        setTimeout(() => playTone(880, 'sine', 0.14, 0.13), 85);
     }
 }

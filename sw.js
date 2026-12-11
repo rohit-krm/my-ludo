@@ -1,12 +1,12 @@
-const CACHE_NAME = 'zap-ludo-v2';
+const CACHE_NAME = 'zap-ludo-v3';
 const ASSETS = [
     './',
     './index.html',
-    './styles.css?v=2',
-    './sound.js?v=2',
-    './ludo-engine.js?v=2',
-    './webrtc.js?v=2',
-    './app.js?v=2',
+    './styles.css?v=3',
+    './sound.js?v=3',
+    './ludo-engine.js?v=3',
+    './webrtc.js?v=3',
+    './app.js?v=3',
     './manifest.json'
 ];
 

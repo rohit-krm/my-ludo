@@ -16,7 +16,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="styles.css?v=2">
+    <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body class="select-none bg-slate-950 text-white">
 
@@ -69,7 +69,7 @@
 
                 <div>
                     <h1 class="text-3xl font-extrabold tracking-tight text-white">Zap Ludo</h1>
-                    <p class="text-xs text-slate-300 mt-1">1 Host + Up to 3 Friends via QR • Auto-Reconnect</p>
+                    <p class="text-xs text-slate-300 mt-1">1 Host + Up to 3 Friends via QR • Fast-Open Dice</p>
                     <button type="button" onclick="openNameEditor()" title="Edit Name" class="mt-3 inline-flex items-center gap-2 bg-white/10 hover:bg-white/15 backdrop-blur-md border border-white/15 px-4 py-1.5 rounded-full text-xs transition">
                         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
                         <span id="my-device-label" class="font-bold text-amber-300 tracking-wide">Player</span>
@@ -91,7 +91,7 @@
             </div>
 
             <div class="text-[11px] text-slate-400 text-center pb-1">
-                Disconnect hone par dubara QR scan karein — aapki seat & progress wahi se resume hogi
+                Disconnect hone par dubara QR scan karein — seat & progress wahi se resume hogi
             </div>
         </div>
 
@@ -111,7 +111,6 @@
             </header>
 
             <div class="my-auto space-y-4 py-2 overflow-y-auto">
-                <!-- QR Box (Always accessible for Host so up to 3 players can scan or re-scan anytime) -->
                 <div id="host-qr-section" class="bg-white rounded-3xl p-4 text-center text-slate-800 shadow-xl mx-auto max-w-[260px]">
                     <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-2">
                         Scan to Join (<span id="connected-count-badge">1</span>/4 Players)
@@ -120,7 +119,6 @@
                     <div id="room-code-text" class="mt-2 text-[11px] font-mono text-slate-500 select-all"></div>
                 </div>
 
-                <!-- 4 Color Slots -->
                 <div class="space-y-2">
                     <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1">Connected Players (Max 4)</div>
                     <div id="lobby-slots-list" class="space-y-2"></div>
@@ -146,7 +144,7 @@
                     <span id="game-mode-badge" class="text-xs font-bold text-slate-200 truncate">4P Online Room</span>
                 </div>
                 <div class="flex items-center gap-1.5">
-                    <button type="button" id="ingame-qr-btn" onclick="openQRModal()" title="Show Host QR for Reconnect/Invite" class="px-2.5 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 hover:bg-emerald-500/30 flex items-center gap-1 text-emerald-300 text-xs font-bold">
+                    <button type="button" id="ingame-qr-btn" onclick="openQRModal()" title="Show Host QR" class="px-2.5 h-8 rounded-full bg-emerald-500/20 border border-emerald-400/40 hover:bg-emerald-500/30 flex items-center gap-1 text-emerald-300 text-xs font-bold">
                         <i class="fa-solid fa-qrcode"></i> QR
                     </button>
                     <button type="button" id="sound-btn" onclick="toggleSound()" title="Mute/Unmute" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200 text-xs">
@@ -178,10 +176,10 @@
             </div>
 
             <!-- Interactive Turn & Dice Dock -->
-            <footer id="turn-footer" class="px-3 py-2.5 bg-slate-900 border-t border-white/10 flex items-center justify-between gap-3 shrink-0 transition-colors">
+            <footer id="turn-footer" class="px-3 py-2.5 bg-slate-900 border-t border-white/10 flex items-center justify-between gap-3 shrink-0 transition-all duration-200">
                 <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
-                        <span id="your-turn-pill" class="hidden text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500 text-slate-950 px-2 py-0.5 rounded-full animate-pulse">
+                        <span id="your-turn-pill" class="hidden text-[10px] font-extrabold uppercase tracking-wider bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-full animate-pulse shrink-0">
                             YOUR TURN
                         </span>
                         <div id="turn-indicator" class="text-sm font-extrabold text-white truncate">Red's Turn</div>
@@ -212,7 +210,7 @@
         </div>
     </div>
 
-    <!-- IN-GAME QR DIALOG (Always available for Host so disconnected players can re-scan & resume) -->
+    <!-- IN-GAME QR DIALOG -->
     <div id="qr-dialog" onclick="if(event.target===this) closeQRModal()">
         <div class="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl space-y-3 text-slate-800">
             <h3 class="font-bold text-lg">Room QR Code</h3>
@@ -243,9 +241,9 @@
     <!-- TOAST -->
     <div id="toast" class="hidden fixed top-14 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-xl border border-white/15 z-50 whitespace-nowrap"></div>
 
-    <script src="sound.js?v=2"></script>
-    <script src="ludo-engine.js?v=2"></script>
-    <script src="webrtc.js?v=2"></script>
-    <script src="app.js?v=2"></script>
+    <script src="sound.js?v=3"></script>
+    <script src="ludo-engine.js?v=3"></script>
+    <script src="webrtc.js?v=3"></script>
+    <script src="app.js?v=3"></script>
 </body>
 </html>

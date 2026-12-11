@@ -1,5 +1,5 @@
 /**
- * ludo-engine.js — Complete 4-Player Ludo Rules, Persistent Device Seat Mapping & State Sync
+ * ludo-engine.js — Complete 4-Player Ludo Rules with Smart Frequent-6 Dice Engine
  */
 const COLORS = ['red', 'green', 'yellow', 'blue'];
 const COLOR_LABELS = ['Red', 'Green', 'Yellow', 'Blue'];
@@ -55,10 +55,10 @@ function createInitialGameState() {
         statusMsg: "Red's Turn",
         subMsg: "Tap dice to roll",
         players: [
-            { color: 'red', name: 'Red', deviceId: null, peerId: null, online: false, type: 'human', tokens: [-1, -1, -1, -1] },
-            { color: 'green', name: 'Green', deviceId: null, peerId: null, online: false, type: 'off', tokens: [-1, -1, -1, -1] },
-            { color: 'yellow', name: 'Yellow', deviceId: null, peerId: null, online: false, type: 'off', tokens: [-1, -1, -1, -1] },
-            { color: 'blue', name: 'Blue', deviceId: null, peerId: null, online: false, type: 'off', tokens: [-1, -1, -1, -1] }
+            { color: 'red', name: 'Red', deviceId: null, peerId: null, online: false, type: 'human', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] },
+            { color: 'green', name: 'Green', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] },
+            { color: 'yellow', name: 'Yellow', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] },
+            { color: 'blue', name: 'Blue', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] }
         ]
     };
 }
@@ -69,6 +69,45 @@ function saveHostGameBackup() {
             localStorage.setItem('ludo_host_state_backup', JSON.stringify(gameState));
         } catch (e) {}
     }
+}
+
+/**
+ * SMART RANDOM DICE GENERATOR (Frequent 6s + Fast Opening Boost)
+ * - Still genuinely random across 1..6, while boosting 6 probability:
+ *   1. If all 4 tokens are locked in yard (opening phase): ~46% chance of 6,
+ *      and guaranteed 6 by the 3rd roll so players open quickly!
+ *   2. During active play: ~30% chance of 6 (instead of 16.6%), and pity boost
+ *      if a player goes 4 rolls without seeing a 6.
+ *   3. Respects the 3-consecutive-6s rule (never forces a 3rd 6).
+ */
+function rollSmartDice(playerIdx) {
+    const p = gameState.players[playerIdx];
+    const rollsDry = (p && typeof p.rollsSinceSix === 'number') ? p.rollsSinceSix : 0;
+    const allInYard = p ? p.tokens.every(t => t === -1) : false;
+
+    // Never force a 3rd consecutive six (if already at 2 sixes, keep 6 rare ~10%)
+    if (gameState.consecutiveSixes >= 2) {
+        if (Math.random() < 0.10) return 6;
+        return Math.floor(Math.random() * 5) + 1;
+    }
+
+    // Pity guarantee: if all tokens are locked in yard and 2 rolls had no 6, 3rd roll opens!
+    if (allInYard && rollsDry >= 2) {
+        return 6;
+    }
+
+    // Pity guarantee: during mid-game, if 4 rolls passed without a 6, 5th roll gives 6
+    if (rollsDry >= 4) {
+        return 6;
+    }
+
+    // Weighted probability: higher in opening phase (46%), brisk in mid-game (30%)
+    const sixProb = allInYard ? 0.46 : 0.30;
+    if (Math.random() < sixProb) {
+        return 6;
+    }
+
+    return Math.floor(Math.random() * 5) + 1;
 }
 
 function getTokenCoord(playerIdx, tokenIdx, stepPos) {
@@ -125,19 +164,22 @@ function executeRollDice(playerIdx, forcedVal = null) {
     if (!gameState.started) return false;
     if (gameState.turn !== playerIdx || gameState.hasRolled) return false;
 
-    const diceVal = forcedVal || (Math.floor(Math.random() * 6) + 1);
+    const p = gameState.players[playerIdx];
+    const diceVal = forcedVal || rollSmartDice(playerIdx);
     gameState.dice = diceVal;
     gameState.hasRolled = true;
 
     if (diceVal === 6) {
         gameState.consecutiveSixes += 1;
+        if (p) p.rollsSinceSix = 0;
     } else {
         gameState.consecutiveSixes = 0;
+        if (p) p.rollsSinceSix = (p.rollsSinceSix || 0) + 1;
     }
 
     if (gameState.consecutiveSixes >= 3) {
         gameState.consecutiveSixes = 0;
-        gameState.statusMsg = `${gameState.players[playerIdx].name} rolled three 6s!`;
+        gameState.statusMsg = `${p.name} rolled three 6s!`;
         gameState.subMsg = 'Turn forfeited';
         advanceTurnAfterDelay(playerIdx);
         return true;
@@ -145,28 +187,28 @@ function executeRollDice(playerIdx, forcedVal = null) {
 
     const movable = getMovableTokens(playerIdx, diceVal);
     if (movable.length === 0) {
-        gameState.statusMsg = `${gameState.players[playerIdx].name} rolled ${diceVal}`;
+        gameState.statusMsg = `${p.name} rolled ${diceVal}`;
         gameState.subMsg = 'No valid moves';
         advanceTurnAfterDelay(playerIdx);
         return true;
     }
 
-    gameState.statusMsg = `${gameState.players[playerIdx].name} rolled ${diceVal}`;
-    gameState.subMsg = movable.length === 1 ? 'Moving token...' : 'Select a glowing token';
+    gameState.statusMsg = diceVal === 6 ? `🎉 ${p.name} rolled a 6!` : `${p.name} rolled ${diceVal}`;
+    gameState.subMsg = movable.length === 1 ? 'Moving token...' : 'Tap a glowing token';
 
     if (movable.length === 1) {
         setTimeout(() => {
             if (isHostOrLocal() && gameState.turn === playerIdx && gameState.hasRolled) {
                 executeMoveToken(playerIdx, movable[0]);
             }
-        }, 420);
-    } else if (gameState.players[playerIdx].type === 'ai') {
+        }, 340);
+    } else if (p.type === 'ai') {
         setTimeout(() => {
             if (isHostOrLocal() && gameState.turn === playerIdx && gameState.hasRolled) {
                 const best = chooseBestAIMove(playerIdx, diceVal, movable);
                 executeMoveToken(playerIdx, best);
             }
-        }, 550);
+        }, 450);
     }
 
     return true;
@@ -185,7 +227,7 @@ function advanceTurnAfterDelay(fromPlayerIdx) {
         gameState.subMsg = gameState.players[next].type === 'ai' ? 'AI thinking...' : 'Tap dice to roll';
         syncAndRenderGame('turn');
         triggerAIIfNeeded();
-    }, 850);
+    }, 650);
 }
 
 function executeMoveToken(playerIdx, tokenIdx) {
@@ -309,6 +351,6 @@ function triggerAIIfNeeded() {
             if (isHostOrLocal() && gameState.started && gameState.turn === COLORS.indexOf(curPlayer.color) && !gameState.hasRolled) {
                 animateDiceAndRoll(COLORS.indexOf(curPlayer.color));
             }
-        }, 650);
+        }, 500);
     }
 }
