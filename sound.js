@@ -1,5 +1,5 @@
 /**
- * sound.js — Lightweight Web Audio API Synthesizer
+ * sound.js — Richer Web Audio API Synthesizer for Ludo Events
  */
 let audioCtx = null;
 let isMuted = localStorage.getItem('ludo_muted') === 'true';
@@ -27,7 +27,7 @@ function updateSoundIcon() {
     }
 }
 
-function playTone(freq, type, duration, gainVal = 0.12) {
+function playTone(freq, type, duration, gainVal = 0.14) {
     if (isMuted) return;
     ensureAudio();
     if (!audioCtx) return;
@@ -48,26 +48,28 @@ function playTone(freq, type, duration, gainVal = 0.12) {
 function playSound(event) {
     if (isMuted) return;
     if (event === 'dice') {
-        playTone(340, 'triangle', 0.07, 0.12);
-        setTimeout(() => playTone(520, 'triangle', 0.07, 0.12), 60);
+        playTone(300, 'triangle', 0.06, 0.14);
+        setTimeout(() => playTone(440, 'triangle', 0.06, 0.14), 55);
+        setTimeout(() => playTone(580, 'triangle', 0.07, 0.14), 110);
     } else if (event === 'six') {
-        playTone(587.33, 'sine', 0.09, 0.15);
-        setTimeout(() => playTone(880, 'sine', 0.16, 0.16), 75);
+        playTone(523.25, 'sine', 0.09, 0.16);
+        setTimeout(() => playTone(659.25, 'sine', 0.09, 0.16), 70);
+        setTimeout(() => playTone(1046.5, 'triangle', 0.22, 0.18), 140);
     } else if (event === 'step') {
-        playTone(540, 'sine', 0.06, 0.1);
+        playTone(580, 'sine', 0.07, 0.12);
     } else if (event === 'capture') {
-        playTone(220, 'sawtooth', 0.14, 0.16);
-        setTimeout(() => playTone(140, 'sawtooth', 0.24, 0.18), 100);
+        playTone(260, 'sawtooth', 0.14, 0.18);
+        setTimeout(() => playTone(150, 'sawtooth', 0.26, 0.2), 100);
     } else if (event === 'home') {
-        playTone(523.25, 'sine', 0.11, 0.14);
-        setTimeout(() => playTone(659.25, 'sine', 0.11, 0.14), 90);
-        setTimeout(() => playTone(783.99, 'sine', 0.22, 0.16), 180);
+        playTone(523.25, 'sine', 0.11, 0.15);
+        setTimeout(() => playTone(659.25, 'sine', 0.11, 0.15), 85);
+        setTimeout(() => playTone(783.99, 'sine', 0.22, 0.18), 170);
     } else if (event === 'win') {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-            setTimeout(() => playTone(f, 'triangle', 0.26, 0.16), idx * 110);
+            setTimeout(() => playTone(f, 'triangle', 0.28, 0.18), idx * 105);
         });
     } else if (event === 'turn') {
-        playTone(660, 'sine', 0.1, 0.13);
-        setTimeout(() => playTone(880, 'sine', 0.14, 0.13), 85);
+        playTone(620, 'sine', 0.09, 0.13);
+        setTimeout(() => playTone(840, 'sine', 0.13, 0.13), 80);
     }
 }

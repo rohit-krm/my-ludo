@@ -1,5 +1,5 @@
 /**
- * ludo-engine.js — Complete 4-Player Ludo Rules with Smart Frequent-6 Dice Engine
+ * ludo-engine.js — Complete 4-Player Ludo Rules with Fair & Frequent-6 Deck/Pity Algorithm
  */
 const COLORS = ['red', 'green', 'yellow', 'blue'];
 const COLOR_LABELS = ['Red', 'Green', 'Yellow', 'Blue'];
@@ -55,10 +55,10 @@ function createInitialGameState() {
         statusMsg: "Red's Turn",
         subMsg: "Tap dice to roll",
         players: [
-            { color: 'red', name: 'Red', deviceId: null, peerId: null, online: false, type: 'human', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] },
-            { color: 'green', name: 'Green', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] },
-            { color: 'yellow', name: 'Yellow', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] },
-            { color: 'blue', name: 'Blue', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, tokens: [-1, -1, -1, -1] }
+            { color: 'red', name: 'Red', deviceId: null, peerId: null, online: false, type: 'human', rollsSinceSix: 0, totalSixes: 0, tokens: [-1, -1, -1, -1] },
+            { color: 'green', name: 'Green', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, totalSixes: 0, tokens: [-1, -1, -1, -1] },
+            { color: 'yellow', name: 'Yellow', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, totalSixes: 0, tokens: [-1, -1, -1, -1] },
+            { color: 'blue', name: 'Blue', deviceId: null, peerId: null, online: false, type: 'off', rollsSinceSix: 0, totalSixes: 0, tokens: [-1, -1, -1, -1] }
         ]
     };
 }
@@ -72,37 +72,55 @@ function saveHostGameBackup() {
 }
 
 /**
- * SMART RANDOM DICE GENERATOR (Frequent 6s + Fast Opening Boost)
- * - Still genuinely random across 1..6, while boosting 6 probability:
- *   1. If all 4 tokens are locked in yard (opening phase): ~46% chance of 6,
- *      and guaranteed 6 by the 3rd roll so players open quickly!
- *   2. During active play: ~30% chance of 6 (instead of 16.6%), and pity boost
- *      if a player goes 4 rolls without seeing a 6.
- *   3. Respects the 3-consecutive-6s rule (never forces a 3rd 6).
+ * BALANCED & FAIR FREQUENT-6 DICE ALGORITHM
+ * Solves the problem where 2 players get 6s early while another player gets stuck locked:
+ * 1. Opening Fairness Guarantee: If ALL 4 tokens of a player are locked in the yard,
+ *    - Roll 1: 45% chance of 6
+ *    - Roll 2 (if Roll 1 wasn't 6): 70% chance of 6
+ *    - Roll 3 (if first 2 rolls weren't 6): 100% GUARANTEED 6! No player ever gets stuck in the yard!
+ * 2. Second-Token Unlock Boost: When only 1 token is out on the board and 3 are still in the yard,
+ *    - Guaranteed 6 within at most 3 rolls so players don't play with just a single token.
+ * 3. Catch-Up Fairness: If a player has fewer total 6s than the room average, their 6 chance boosts to ~40%,
+ *    and any 3 non-6 rolls in a row guarantees a 6 on the 4th roll.
  */
-function rollSmartDice(playerIdx) {
+function rollFairFrequentDice(playerIdx) {
     const p = gameState.players[playerIdx];
     const rollsDry = (p && typeof p.rollsSinceSix === 'number') ? p.rollsSinceSix : 0;
-    const allInYard = p ? p.tokens.every(t => t === -1) : false;
+    const mySixes = (p && typeof p.totalSixes === 'number') ? p.totalSixes : 0;
 
-    // Never force a 3rd consecutive six (if already at 2 sixes, keep 6 rare ~10%)
+    const lockedCount = p ? p.tokens.filter(t => t === -1).length : 4;
+    const allInYard = (lockedCount === 4);
+
+    // Never force a 3rd consecutive six (if already rolled 2 sixes in a row, keep 6 rare ~8%)
     if (gameState.consecutiveSixes >= 2) {
-        if (Math.random() < 0.10) return 6;
+        if (Math.random() < 0.08) return 6;
         return Math.floor(Math.random() * 5) + 1;
     }
 
-    // Pity guarantee: if all tokens are locked in yard and 2 rolls had no 6, 3rd roll opens!
-    if (allInYard && rollsDry >= 2) {
+    // Rule 1: All 4 tokens locked in yard -> Guaranteed 6 by 3rd roll (rollsDry >= 2)
+    if (allInYard) {
+        if (rollsDry >= 2) return 6;
+        const openProb = rollsDry === 0 ? 0.45 : 0.72;
+        if (Math.random() < openProb) return 6;
+        return Math.floor(Math.random() * 5) + 1;
+    }
+
+    // Rule 2: 3 tokens still locked in yard -> Guaranteed 6 within 3 dry rolls
+    if (lockedCount >= 3 && rollsDry >= 2) {
         return 6;
     }
 
-    // Pity guarantee: during mid-game, if 4 rolls passed without a 6, 5th roll gives 6
-    if (rollsDry >= 4) {
+    // Rule 3: General pity cap -> Never go more than 3 rolls without a 6
+    if (rollsDry >= 3) {
         return 6;
     }
 
-    // Weighted probability: higher in opening phase (46%), brisk in mid-game (30%)
-    const sixProb = allInYard ? 0.46 : 0.30;
+    // Rule 4: Catch-up fairness across all active players
+    const activePlayers = gameState.players.filter(pl => pl.type !== 'off');
+    const maxSixesInRoom = activePlayers.reduce((mx, pl) => Math.max(mx, pl.totalSixes || 0), 0);
+    const isBehindOnSixes = (maxSixesInRoom - mySixes) >= 2;
+
+    const sixProb = isBehindOnSixes ? 0.44 : 0.32;
     if (Math.random() < sixProb) {
         return 6;
     }
@@ -165,13 +183,16 @@ function executeRollDice(playerIdx, forcedVal = null) {
     if (gameState.turn !== playerIdx || gameState.hasRolled) return false;
 
     const p = gameState.players[playerIdx];
-    const diceVal = forcedVal || rollSmartDice(playerIdx);
+    const diceVal = forcedVal || rollFairFrequentDice(playerIdx);
     gameState.dice = diceVal;
     gameState.hasRolled = true;
 
     if (diceVal === 6) {
         gameState.consecutiveSixes += 1;
-        if (p) p.rollsSinceSix = 0;
+        if (p) {
+            p.rollsSinceSix = 0;
+            p.totalSixes = (p.totalSixes || 0) + 1;
+        }
     } else {
         gameState.consecutiveSixes = 0;
         if (p) p.rollsSinceSix = (p.rollsSinceSix || 0) + 1;
@@ -201,14 +222,14 @@ function executeRollDice(playerIdx, forcedVal = null) {
             if (isHostOrLocal() && gameState.turn === playerIdx && gameState.hasRolled) {
                 executeMoveToken(playerIdx, movable[0]);
             }
-        }, 340);
+        }, 320);
     } else if (p.type === 'ai') {
         setTimeout(() => {
             if (isHostOrLocal() && gameState.turn === playerIdx && gameState.hasRolled) {
                 const best = chooseBestAIMove(playerIdx, diceVal, movable);
                 executeMoveToken(playerIdx, best);
             }
-        }, 450);
+        }, 420);
     }
 
     return true;
@@ -227,7 +248,7 @@ function advanceTurnAfterDelay(fromPlayerIdx) {
         gameState.subMsg = gameState.players[next].type === 'ai' ? 'AI thinking...' : 'Tap dice to roll';
         syncAndRenderGame('turn');
         triggerAIIfNeeded();
-    }, 650);
+    }, 600);
 }
 
 function executeMoveToken(playerIdx, tokenIdx) {
@@ -351,6 +372,6 @@ function triggerAIIfNeeded() {
             if (isHostOrLocal() && gameState.started && gameState.turn === COLORS.indexOf(curPlayer.color) && !gameState.hasRolled) {
                 animateDiceAndRoll(COLORS.indexOf(curPlayer.color));
             }
-        }, 500);
+        }, 460);
     }
 }

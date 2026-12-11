@@ -1,5 +1,5 @@
 /**
- * app.js — Name Gate, Persistent Device Identity, QR Scanner/Generator & Smooth 15x15 Board UI
+ * app.js — Guaranteed Name Gate, Color-Highlighted Active Turn Box, QR Scanner & Board Renderer
  */
 let html5QrCode = null;
 let toastTimer = null;
@@ -12,8 +12,9 @@ if (!myDeviceId) {
     localStorage.setItem('ludo_device_id', myDeviceId);
 }
 
-// 2. Persistent Player Name
+// 2. Saved Player Name (Pre-fills input, and prompts once per session if not confirmed yet)
 let myDeviceName = (localStorage.getItem('ludo_device_name') || '').trim();
+let isNameConfirmedThisSession = sessionStorage.getItem('ludo_name_confirmed') === 'true';
 
 // 3. PeerJS Network ID
 let myPeerId = (localStorage.getItem('ludo_my_peer_id') || '').trim();
@@ -23,6 +24,13 @@ if (!myPeerId || !myPeerId.startsWith('ludo-')) {
 }
 
 const DICE_ICONS = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+
+const FOOTER_THEMES = {
+    red: { bg: 'rgba(127, 29, 29, 0.55)', border: '#ef4444', pillBg: '#ef4444', pillText: '#ffffff' },
+    green: { bg: 'rgba(20, 83, 45, 0.55)', border: '#22c55e', pillBg: '#22c55e', pillText: '#052e16' },
+    yellow: { bg: 'rgba(113, 63, 18, 0.60)', border: '#eab308', pillBg: '#facc15', pillText: '#422006' },
+    blue: { bg: 'rgba(30, 58, 138, 0.58)', border: '#3b82f6', pillBg: '#3b82f6', pillText: '#ffffff' }
+};
 
 function showToast(msg) {
     const el = document.getElementById('toast');
@@ -34,13 +42,15 @@ function showToast(msg) {
 }
 
 /**
- * FIRST-TIME / EDIT PLAYER NAME FLOW
+ * STARTING PLAYER NAME SETUP FLOW
  */
 function openNameEditor() {
     const setupScreen = document.getElementById('name-setup-screen');
     const input = document.getElementById('player-name-input');
     if (input) input.value = myDeviceName || '';
     document.getElementById('home-screen').classList.add('hidden');
+    document.getElementById('lobby-screen').classList.add('hidden');
+    document.getElementById('game-screen').classList.add('hidden');
     setupScreen.classList.remove('hidden');
     setTimeout(() => input?.focus(), 100);
 }
@@ -55,6 +65,8 @@ function submitPlayerName(event) {
     }
     myDeviceName = clean;
     localStorage.setItem('ludo_device_name', myDeviceName);
+    sessionStorage.setItem('ludo_name_confirmed', 'true');
+    isNameConfirmedThisSession = true;
 
     const label = document.getElementById('my-device-label');
     if (label) label.innerText = myDeviceName;
@@ -340,6 +352,7 @@ function kickSlot(idx) {
         online: false,
         type: 'off',
         rollsSinceSix: 0,
+        totalSixes: 0,
         tokens: [-1, -1, -1, -1]
     };
     broadcastRoomState();
@@ -376,7 +389,10 @@ function hostStartMatch() {
     gameState.hasRolled = false;
     gameState.consecutiveSixes = 0;
     gameState.winners = [];
-    gameState.players.forEach(p => { p.rollsSinceSix = 0; });
+    gameState.players.forEach(p => {
+        p.rollsSinceSix = 0;
+        p.totalSixes = 0;
+    });
     gameState.statusMsg = `${gameState.players[firstTurn].name}'s Turn`;
     gameState.subMsg = 'Tap dice to roll';
 
@@ -394,6 +410,7 @@ function resetMatch() {
     gameState.players.forEach(p => {
         p.tokens = [-1, -1, -1, -1];
         p.rollsSinceSix = 0;
+        p.totalSixes = 0;
     });
     hostStartMatch();
 }
@@ -421,16 +438,32 @@ function buildBoardGridIfNeeded() {
 
             if (r < 6 && c < 6) {
                 cell.classList.add('cell-red');
-                if (r >= 1 && r <= 4 && c >= 1 && c <= 4) cell.style.backgroundColor = '#ffffff';
+                cell.dataset.yardOwner = '0';
+                if (r >= 1 && r <= 4 && c >= 1 && c <= 4) {
+                    cell.style.backgroundColor = '#ffffff';
+                    cell.dataset.yardInner = '0';
+                }
             } else if (r < 6 && c > 8) {
                 cell.classList.add('cell-green');
-                if (r >= 1 && r <= 4 && c >= 10 && c <= 13) cell.style.backgroundColor = '#ffffff';
+                cell.dataset.yardOwner = '1';
+                if (r >= 1 && r <= 4 && c >= 10 && c <= 13) {
+                    cell.style.backgroundColor = '#ffffff';
+                    cell.dataset.yardInner = '1';
+                }
             } else if (r > 8 && c > 8) {
                 cell.classList.add('cell-yellow');
-                if (r >= 10 && r <= 13 && c >= 10 && c <= 13) cell.style.backgroundColor = '#ffffff';
+                cell.dataset.yardOwner = '2';
+                if (r >= 10 && r <= 13 && c >= 10 && c <= 13) {
+                    cell.style.backgroundColor = '#ffffff';
+                    cell.dataset.yardInner = '2';
+                }
             } else if (r > 8 && c < 6) {
                 cell.classList.add('cell-blue');
-                if (r >= 10 && r <= 13 && c >= 1 && c <= 4) cell.style.backgroundColor = '#ffffff';
+                cell.dataset.yardOwner = '3';
+                if (r >= 10 && r <= 13 && c >= 1 && c <= 4) {
+                    cell.style.backgroundColor = '#ffffff';
+                    cell.dataset.yardInner = '3';
+                }
             } else if (r >= 6 && r <= 8 && c >= 6 && c <= 8) {
                 if (r === 7 && c === 7) cell.classList.add('cell-home-center');
                 else if (r === 6 && c === 7) cell.classList.add('cell-green');
@@ -455,6 +488,17 @@ function buildBoardGridIfNeeded() {
     boardBuilt = true;
 }
 
+function highlightActiveYardOnBoard(activeTurnIdx, isStarted) {
+    document.querySelectorAll('[data-yard-owner]').forEach(el => {
+        const owner = Number(el.dataset.yardOwner);
+        const isActive = isStarted && owner === activeTurnIdx;
+        el.classList.toggle('yard-active-turn', isActive);
+        if (el.dataset.yardInner !== undefined) {
+            el.classList.toggle('yard-inner-active', isActive);
+        }
+    });
+}
+
 function renderGameUI() {
     buildBoardGridIfNeeded();
 
@@ -462,6 +506,12 @@ function renderGameUI() {
     const isMyTurn = (role === 'offline')
         ? (gameState.started && gameState.players[gameState.turn].type === 'human')
         : (gameState.started && mySeat !== -1 && mySeat === gameState.turn);
+
+    const activeColor = gameState.players[gameState.turn]?.color || 'red';
+    const theme = FOOTER_THEMES[activeColor] || FOOTER_THEMES.red;
+
+    // Highlight active player's corner yard directly on the 15x15 board
+    highlightActiveYardOnBoard(gameState.turn, gameState.started);
 
     // Header Badge
     const modeBadge = document.getElementById('game-mode-badge');
@@ -477,7 +527,7 @@ function renderGameUI() {
     const qrBtn = document.getElementById('ingame-qr-btn');
     if (qrBtn) qrBtn.style.display = (role === 'host') ? 'flex' : 'none';
 
-    // Update 4 HUD Cards
+    // Update 4 HUD Boxes with strong color highlight and "CHANCE" badge on active player
     gameState.players.forEach((p, idx) => {
         const hud = document.getElementById(`hud-${idx}`);
         if (!hud) return;
@@ -489,15 +539,25 @@ function renderGameUI() {
         const connDot = (p.deviceId && role !== 'offline')
             ? `<span class="w-1.5 h-1.5 rounded-full ${p.online ? 'bg-emerald-400' : 'bg-amber-400'} shrink-0"></span>`
             : '';
-        const rankStr = rankIdx !== -1 ? `🏆 #${rankIdx + 1}` : (p.type === 'off' ? 'Empty' : `${homeCount}/4`);
+
+        let rightTag = '';
+        if (rankIdx !== -1) {
+            rightTag = `<span class="text-[10px] font-bold text-amber-300 shrink-0">🏆 #${rankIdx + 1}</span>`;
+        } else if (p.type === 'off') {
+            rightTag = `<span class="text-[10px] text-slate-400 shrink-0">Empty</span>`;
+        } else if (isTurn) {
+            rightTag = `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white text-slate-950 animate-pulse shrink-0">CHANCE</span>`;
+        } else {
+            rightTag = `<span class="text-[10px] font-semibold text-slate-300 shrink-0">${homeCount}/4</span>`;
+        }
 
         hud.innerHTML = `
             <div class="flex items-center gap-1.5 min-w-0">
-                <span class="w-3 h-3 rounded-full shrink-0 border border-white/40" style="background:${COLOR_HEX[p.color]}"></span>
-                <span class="text-xs font-bold text-white truncate">${escapeHTML(p.name)}</span>
+                <span class="w-3.5 h-3.5 rounded-full shrink-0 border-2 border-white/80 shadow" style="background:${COLOR_HEX[p.color]}"></span>
+                <span class="text-xs font-extrabold text-white truncate">${escapeHTML(p.name)}</span>
                 ${connDot}
             </div>
-            <span class="text-[10px] font-semibold text-slate-300 shrink-0">${rankStr}</span>
+            ${rightTag}
         `;
     });
 
@@ -541,7 +601,7 @@ function renderGameUI() {
         cell.appendChild(stack);
     });
 
-    // Turn & Dice Footer
+    // Color-tinted Turn & Dice Footer
     const turnEl = document.getElementById('turn-indicator');
     const subEl = document.getElementById('turn-subtext');
     const diceBtn = document.getElementById('dice-btn');
@@ -549,22 +609,31 @@ function renderGameUI() {
     const turnPill = document.getElementById('your-turn-pill');
     const footer = document.getElementById('turn-footer');
 
-    if (turnPill) {
-        if (isMyTurn) turnPill.classList.remove('hidden');
-        else turnPill.classList.add('hidden');
+    if (footer && gameState.started) {
+        footer.style.background = theme.bg;
+        footer.style.borderTopColor = theme.border;
+    } else if (footer) {
+        footer.style.background = '#0f172a';
+        footer.style.borderTopColor = 'rgba(255,255,255,0.1)';
     }
 
-    if (footer) {
-        footer.style.borderTopColor = isMyTurn ? '#10b981' : 'rgba(255,255,255,0.1)';
+    if (turnPill) {
+        if (isMyTurn) {
+            turnPill.classList.remove('hidden');
+            turnPill.style.backgroundColor = theme.pillBg;
+            turnPill.style.color = theme.pillText;
+        } else {
+            turnPill.classList.add('hidden');
+        }
     }
 
     if (turnEl) {
-        turnEl.innerText = isMyTurn ? `Your Turn (${COLOR_LABELS[gameState.turn]})` : gameState.statusMsg;
-        turnEl.style.color = COLOR_HEX[gameState.players[gameState.turn]?.color] || '#ffffff';
+        turnEl.innerText = isMyTurn ? `Your Chance (${COLOR_LABELS[gameState.turn]})` : gameState.statusMsg;
+        turnEl.style.color = '#ffffff';
     }
     if (subEl) {
         if (isMyTurn && !gameState.hasRolled) {
-            subEl.innerText = 'Tap dice to roll!';
+            subEl.innerText = 'Tap the dice now to roll!';
         } else {
             subEl.innerText = gameState.subMsg;
         }
@@ -584,6 +653,7 @@ function renderGameUI() {
     if (diceBtn) {
         const canRollNow = isMyTurn && !gameState.hasRolled;
         diceBtn.disabled = !canRollNow;
+        diceBtn.style.borderColor = canRollNow ? theme.border : '#475569';
         diceBtn.classList.toggle('dice-active-ready', canRollNow);
     }
 
@@ -615,7 +685,7 @@ function onDiceButtonClick() {
         const diceFace = document.getElementById('dice-face');
         diceFace.classList.add('dice-rolling');
         playSound('dice');
-        setTimeout(() => diceFace.classList.remove('dice-rolling'), 260);
+        setTimeout(() => diceFace.classList.remove('dice-rolling'), 250);
         sendActionToHost({ type: 'req-roll' });
         return;
     }
@@ -635,7 +705,7 @@ function animateDiceAndRoll(playerIdx) {
         if (executeRollDice(playerIdx)) {
             syncAndRenderGame(null);
         }
-    }, 240);
+    }, 230);
 }
 
 function onTokenClick(playerIdx, tokenIdx) {
@@ -676,10 +746,12 @@ async function installPWA() {
 window.addEventListener('DOMContentLoaded', () => {
     updateSoundIcon();
     const label = document.getElementById('my-device-label');
-    if (myDeviceName) {
-        if (label) label.innerText = myDeviceName;
-        showHomeScreen();
-    } else {
+    if (label && myDeviceName) label.innerText = myDeviceName;
+
+    // Show Name Setup first whenever opening in a new tab/session, pre-filled with saved name
+    if (!myDeviceName || !isNameConfirmedThisSession) {
         openNameEditor();
+    } else {
+        showHomeScreen();
     }
 });

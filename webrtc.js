@@ -40,6 +40,7 @@ function bootHostNetwork() {
         online: true,
         type: 'human',
         rollsSinceSix: 0,
+        totalSixes: 0,
         tokens: [-1, -1, -1, -1]
     };
 
@@ -147,6 +148,7 @@ function handleIncomingClient(conn) {
                 online: true,
                 type: 'human',
                 rollsSinceSix: 0,
+                totalSixes: 0,
                 tokens: [-1, -1, -1, -1]
             };
 
