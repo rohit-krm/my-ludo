@@ -1,9 +1,10 @@
 /**
- * app.js — Guaranteed Name Gate, Color-Highlighted Active Turn Box, QR Scanner & Board Renderer
+ * app.js — Mandatory Starting Name Gate, Real 3D Pip Dice, Host Menu Controls & Ludo King UI
  */
 let html5QrCode = null;
 let toastTimer = null;
 let lastRenderedDice = null;
+let diceSpinInterval = null;
 
 // 1. Persistent Device ID
 let myDeviceId = (localStorage.getItem('ludo_device_id') || '').trim();
@@ -12,9 +13,9 @@ if (!myDeviceId) {
     localStorage.setItem('ludo_device_id', myDeviceId);
 }
 
-// 2. Saved Player Name (Pre-fills input, and prompts once per session if not confirmed yet)
+// 2. Saved Player Name (Always prompts on opening so every user sets/confirms their name first)
 let myDeviceName = (localStorage.getItem('ludo_device_name') || '').trim();
-let isNameConfirmedThisSession = sessionStorage.getItem('ludo_name_confirmed') === 'true';
+let hasConfirmedNameOnOpen = false;
 
 // 3. PeerJS Network ID
 let myPeerId = (localStorage.getItem('ludo_my_peer_id') || '').trim();
@@ -23,13 +24,21 @@ if (!myPeerId || !myPeerId.startsWith('ludo-')) {
     localStorage.setItem('ludo_my_peer_id', myPeerId);
 }
 
-const DICE_ICONS = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+// 3x3 Pip layout map for realistic dice faces 1..6
+const DICE_PIP_SLOTS = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8]
+};
 
 const FOOTER_THEMES = {
-    red: { bg: 'rgba(127, 29, 29, 0.55)', border: '#ef4444', pillBg: '#ef4444', pillText: '#ffffff' },
-    green: { bg: 'rgba(20, 83, 45, 0.55)', border: '#22c55e', pillBg: '#22c55e', pillText: '#052e16' },
-    yellow: { bg: 'rgba(113, 63, 18, 0.60)', border: '#eab308', pillBg: '#facc15', pillText: '#422006' },
-    blue: { bg: 'rgba(30, 58, 138, 0.58)', border: '#3b82f6', pillBg: '#3b82f6', pillText: '#ffffff' }
+    red: { bg: 'rgba(127, 29, 29, 0.72)', border: '#f87171', pillBg: '#ef4444', pillText: '#ffffff' },
+    green: { bg: 'rgba(20, 83, 45, 0.72)', border: '#4ade80', pillBg: '#22c55e', pillText: '#052e16' },
+    yellow: { bg: 'rgba(113, 63, 18, 0.78)', border: '#facc15', pillBg: '#facc15', pillText: '#422006' },
+    blue: { bg: 'rgba(30, 58, 138, 0.75)', border: '#60a5fa', pillBg: '#3b82f6', pillText: '#ffffff' }
 };
 
 function showToast(msg) {
@@ -39,6 +48,65 @@ function showToast(msg) {
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), 2500);
+}
+
+/**
+ * RENDER REALISTIC 3D PIP DICE FACE + BIG NUMBER BADGE
+ */
+function renderDiceFace(val) {
+    const grid = document.getElementById('dice-visual');
+    const bigNum = document.getElementById('dice-big-number');
+    if (!grid) return;
+
+    const faceVal = (val >= 1 && val <= 6) ? val : 5;
+    const activeSlots = new Set(DICE_PIP_SLOTS[faceVal]);
+    grid.innerHTML = '';
+
+    for (let i = 0; i < 9; i++) {
+        const cell = document.createElement('div');
+        if (activeSlots.has(i)) {
+            const pip = document.createElement('span');
+            pip.className = `dice-pip ${faceVal === 6 ? 'pip-six' : ''}`;
+            cell.appendChild(pip);
+        }
+        grid.appendChild(cell);
+    }
+
+    if (bigNum) {
+        if (val >= 1 && val <= 6) {
+            bigNum.innerText = String(val);
+            bigNum.classList.remove('hidden');
+            bigNum.style.backgroundColor = val === 6 ? '#facc15' : '#ffffff';
+            bigNum.style.color = '#0f172a';
+            if (lastRenderedDice !== val) {
+                bigNum.classList.remove('big-num-pop');
+                void bigNum.offsetWidth;
+                bigNum.classList.add('big-num-pop');
+            }
+        } else {
+            bigNum.classList.add('hidden');
+        }
+    }
+}
+
+function startVisualDiceSpin(durationMs = 380) {
+    const btn = document.getElementById('dice-btn');
+    if (btn) btn.classList.add('dice-rolling');
+    if (diceSpinInterval) clearInterval(diceSpinInterval);
+
+    let tick = 1;
+    diceSpinInterval = setInterval(() => {
+        tick = (tick % 6) + 1;
+        renderDiceFace(tick);
+    }, 60);
+
+    setTimeout(() => {
+        if (diceSpinInterval) {
+            clearInterval(diceSpinInterval);
+            diceSpinInterval = null;
+        }
+        if (btn) btn.classList.remove('dice-rolling');
+    }, durationMs);
 }
 
 /**
@@ -58,15 +126,14 @@ function openNameEditor() {
 function submitPlayerName(event) {
     if (event) event.preventDefault();
     const input = document.getElementById('player-name-input');
-    const clean = (input?.value || '').trim().slice(0, 18);
+    const clean = (input?.value || '').trim().slice(0, 16);
     if (!clean) {
         showToast('Please enter your name');
         return;
     }
     myDeviceName = clean;
     localStorage.setItem('ludo_device_name', myDeviceName);
-    sessionStorage.setItem('ludo_name_confirmed', 'true');
-    isNameConfirmedThisSession = true;
+    hasConfirmedNameOnOpen = true;
 
     const label = document.getElementById('my-device-label');
     if (label) label.innerText = myDeviceName;
@@ -74,6 +141,64 @@ function submitPlayerName(event) {
     document.getElementById('name-setup-screen').classList.add('hidden');
     showHomeScreen();
     showToast(`Welcome, ${myDeviceName}!`);
+}
+
+/**
+ * TOP MENU & HOST COMMAND CONTROLS
+ */
+function toggleGameMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById('game-dropdown-menu');
+    const hostSection = document.getElementById('host-menu-controls');
+    if (hostSection) {
+        hostSection.classList.toggle('hidden', !isHostOrLocal());
+    }
+    if (menu) menu.classList.toggle('hidden');
+}
+
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('game-dropdown-menu');
+    if (menu && !menu.classList.contains('hidden') && !e.target.closest('#game-dropdown-menu')) {
+        menu.classList.add('hidden');
+    }
+});
+
+function openManagePlayersModal() {
+    if (!isHostOrLocal()) return;
+    renderManagePlayersList();
+    document.getElementById('manage-players-modal')?.classList.remove('hidden');
+}
+
+function closeManagePlayersModal() {
+    document.getElementById('manage-players-modal')?.classList.add('hidden');
+}
+
+function renderManagePlayersList() {
+    const list = document.getElementById('manage-players-list');
+    if (!list) return;
+    list.innerHTML = '';
+
+    gameState.players.forEach((p, idx) => {
+        if (p.type === 'off') return;
+        const isHostSelf = (idx === 0);
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between bg-white/5 border border-white/10 px-3.5 py-2.5 rounded-2xl';
+        row.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-3.5 h-3.5 rounded-full shrink-0 border border-white" style="background:${COLOR_HEX[p.color]}"></span>
+                <div class="min-w-0">
+                    <div class="text-xs font-extrabold text-white truncate">${escapeHTML(p.name)}</div>
+                    <div class="text-[10px] text-indigo-300">${isHostSelf ? 'Host' : (p.type === 'ai' ? 'AI Bot' : (p.online ? 'Online' : 'Offline / Disconnected'))}</div>
+                </div>
+            </div>
+            ${isHostSelf ? '<span class="text-[10px] font-bold text-amber-300">HOST</span>' : `
+                <button type="button" onclick="hostRemovePlayerAnytime(${idx})" class="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold shadow">
+                    Remove
+                </button>
+            `}
+        `;
+        list.appendChild(row);
+    });
 }
 
 /**
@@ -122,7 +247,7 @@ function closeQRModal() {
 }
 
 async function startScanQR() {
-    if (!myDeviceName) {
+    if (!hasConfirmedNameOnOpen || !myDeviceName) {
         openNameEditor();
         return;
     }
@@ -216,7 +341,7 @@ function showGameScreen() {
 }
 
 function startCreateRoom() {
-    if (!myDeviceName) {
+    if (!hasConfirmedNameOnOpen || !myDeviceName) {
         openNameEditor();
         return;
     }
@@ -226,7 +351,7 @@ function startCreateRoom() {
 }
 
 function startOfflinePassAndPlay() {
-    if (!myDeviceName) {
+    if (!hasConfirmedNameOnOpen || !myDeviceName) {
         openNameEditor();
         return;
     }
@@ -253,6 +378,7 @@ function leaveRoom() {
     destroyNetwork();
     role = 'offline';
     gameState = createInitialGameState();
+    closeManagePlayersModal();
     showHomeScreen();
 }
 
@@ -304,27 +430,27 @@ function renderLobbyUI() {
         } else if (p.type === 'ai') {
             statusBadge = `<span class="text-[10px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded-full font-bold">AI BOT</span>`;
         } else if (p.type === 'off') {
-            statusBadge = `<span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full">OPEN</span>`;
+            statusBadge = `<span class="text-[10px] bg-white/10 text-indigo-300 px-2 py-0.5 rounded-full">OPEN</span>`;
         } else {
             statusBadge = `<span class="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-bold">LOCAL</span>`;
         }
 
         const row = document.createElement('div');
-        row.className = 'flex items-center justify-between bg-slate-900 border border-white/10 px-3.5 py-2.5 rounded-2xl';
+        row.className = 'flex items-center justify-between bg-indigo-950/90 border border-white/15 px-3.5 py-2.5 rounded-2xl';
         row.innerHTML = `
             <div class="flex items-center gap-2.5 min-w-0">
-                <span class="w-4 h-4 rounded-full shrink-0 border border-white/50" style="background:${COLOR_HEX[p.color]}"></span>
-                <span class="font-semibold text-sm text-white truncate">${escapeHTML(p.name)}</span>
+                <span class="w-4 h-4 rounded-full shrink-0 border border-white/60" style="background:${COLOR_HEX[p.color]}"></span>
+                <span class="font-bold text-sm text-white truncate">${escapeHTML(p.name)}</span>
                 ${statusBadge}
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
                 ${isRemoteClient ? `
-                    <button type="button" onclick="kickSlot(${idx})" title="Free Seat" class="text-xs px-2 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 font-semibold">
-                        Free
+                    <button type="button" onclick="hostRemovePlayerAnytime(${idx})" title="Remove Player" class="text-xs px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-300 font-bold">
+                        Remove
                     </button>
                 ` : ''}
                 ${canToggle ? `
-                    <button type="button" onclick="cycleSlotMode(${idx})" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold">
+                    <button type="button" onclick="cycleSlotMode(${idx})" class="text-xs px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 font-bold">
                         ${p.type === 'off' ? '+ Add AI' : (p.type === 'ai' ? 'AI → Off' : 'Human → AI')}
                     </button>
                 ` : ''}
@@ -332,30 +458,6 @@ function renderLobbyUI() {
         `;
         slotsList.appendChild(row);
     });
-}
-
-function kickSlot(idx) {
-    if (role !== 'host' || idx === 0) return;
-    const p = gameState.players[idx];
-    if (p.deviceId) {
-        const conn = deviceConnections.get(p.deviceId);
-        if (conn) {
-            try { conn.close(); } catch (e) {}
-            deviceConnections.delete(p.deviceId);
-        }
-    }
-    gameState.players[idx] = {
-        color: COLORS[idx],
-        name: COLOR_LABELS[idx],
-        deviceId: null,
-        peerId: null,
-        online: false,
-        type: 'off',
-        rollsSinceSix: 0,
-        totalSixes: 0,
-        tokens: [-1, -1, -1, -1]
-    };
-    broadcastRoomState();
 }
 
 function cycleSlotMode(idx) {
@@ -510,10 +612,8 @@ function renderGameUI() {
     const activeColor = gameState.players[gameState.turn]?.color || 'red';
     const theme = FOOTER_THEMES[activeColor] || FOOTER_THEMES.red;
 
-    // Highlight active player's corner yard directly on the 15x15 board
     highlightActiveYardOnBoard(gameState.turn, gameState.started);
 
-    // Header Badge
     const modeBadge = document.getElementById('game-mode-badge');
     if (modeBadge) {
         if (role === 'offline') {
@@ -527,7 +627,7 @@ function renderGameUI() {
     const qrBtn = document.getElementById('ingame-qr-btn');
     if (qrBtn) qrBtn.style.display = (role === 'host') ? 'flex' : 'none';
 
-    // Update 4 HUD Boxes with strong color highlight and "CHANCE" badge on active player
+    // Update 4 HUD Boxes
     gameState.players.forEach((p, idx) => {
         const hud = document.getElementById(`hud-${idx}`);
         if (!hud) return;
@@ -546,7 +646,7 @@ function renderGameUI() {
         } else if (p.type === 'off') {
             rightTag = `<span class="text-[10px] text-slate-400 shrink-0">Empty</span>`;
         } else if (isTurn) {
-            rightTag = `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white text-slate-950 animate-pulse shrink-0">CHANCE</span>`;
+            rightTag = `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white text-slate-950 animate-pulse shrink-0">TURN</span>`;
         } else {
             rightTag = `<span class="text-[10px] font-semibold text-slate-300 shrink-0">${homeCount}/4</span>`;
         }
@@ -576,7 +676,7 @@ function renderGameUI() {
             const [r, c] = getTokenCoord(pIdx, tIdx, pos);
             const key = `${r}-${c}`;
             if (!cellGroups.has(key)) cellGroups.set(key, []);
-            const canClick = isMyTurn && (pIdx === gameState.turn) && movableList.includes(tIdx);
+            const canClick = isMyTurn && (pIdx === gameState.turn) && movableList.includes(tIdx) && !isAnimatingMove;
             cellGroups.get(key).push({ pIdx, tIdx, color: p.color, canClick });
         });
     });
@@ -605,7 +705,6 @@ function renderGameUI() {
     const turnEl = document.getElementById('turn-indicator');
     const subEl = document.getElementById('turn-subtext');
     const diceBtn = document.getElementById('dice-btn');
-    const diceFace = document.getElementById('dice-face');
     const turnPill = document.getElementById('your-turn-pill');
     const footer = document.getElementById('turn-footer');
 
@@ -613,8 +712,8 @@ function renderGameUI() {
         footer.style.background = theme.bg;
         footer.style.borderTopColor = theme.border;
     } else if (footer) {
-        footer.style.background = '#0f172a';
-        footer.style.borderTopColor = 'rgba(255,255,255,0.1)';
+        footer.style.background = 'rgba(30, 27, 75, 0.95)';
+        footer.style.borderTopColor = 'rgba(251, 191, 36, 0.3)';
     }
 
     if (turnPill) {
@@ -628,32 +727,30 @@ function renderGameUI() {
     }
 
     if (turnEl) {
-        turnEl.innerText = isMyTurn ? `Your Chance (${COLOR_LABELS[gameState.turn]})` : gameState.statusMsg;
+        turnEl.innerText = isMyTurn ? `Your Turn (${COLOR_LABELS[gameState.turn]})` : gameState.statusMsg;
         turnEl.style.color = '#ffffff';
     }
     if (subEl) {
         if (isMyTurn && !gameState.hasRolled) {
-            subEl.innerText = 'Tap the dice now to roll!';
+            subEl.innerText = 'Tap the dice below to roll!';
         } else {
             subEl.innerText = gameState.subMsg;
         }
     }
 
-    if (diceFace) {
-        diceFace.innerText = gameState.dice ? DICE_ICONS[gameState.dice] : '🎲';
-        if (gameState.dice === 6 && lastRenderedDice !== 6) {
-            diceFace.classList.remove('dice-six-pop');
-            void diceFace.offsetWidth;
-            diceFace.classList.add('dice-six-pop');
-            playSound('six');
-        }
-        lastRenderedDice = gameState.dice;
+    // Update 3D Pip Dice & Big Number Display
+    if (!diceSpinInterval) {
+        renderDiceFace(gameState.dice);
     }
+    if (gameState.dice === 6 && lastRenderedDice !== 6) {
+        playSound('six');
+    }
+    lastRenderedDice = gameState.dice;
 
     if (diceBtn) {
-        const canRollNow = isMyTurn && !gameState.hasRolled;
+        const canRollNow = isMyTurn && !gameState.hasRolled && !isAnimatingMove;
         diceBtn.disabled = !canRollNow;
-        diceBtn.style.borderColor = canRollNow ? theme.border : '#475569';
+        diceBtn.style.borderColor = canRollNow ? theme.border : '#64748b';
         diceBtn.classList.toggle('dice-active-ready', canRollNow);
     }
 
@@ -666,9 +763,9 @@ function renderGameUI() {
         playAgainBtn.style.display = isHostOrLocal() ? 'block' : 'none';
 
         rankList.innerHTML = gameState.winners.map((pIdx, rank) => `
-            <div class="flex items-center justify-between bg-white/5 px-3 py-2 rounded-xl">
-                <span class="font-bold text-white">#${rank + 1} ${escapeHTML(gameState.players[pIdx].name)}</span>
-                <span class="w-3 h-3 rounded-full" style="background:${COLOR_HEX[gameState.players[pIdx].color]}"></span>
+            <div class="flex items-center justify-between bg-white/10 px-3.5 py-2.5 rounded-xl">
+                <span class="font-extrabold text-white">#${rank + 1} ${escapeHTML(gameState.players[pIdx].name)}</span>
+                <span class="w-3.5 h-3.5 rounded-full border border-white" style="background:${COLOR_HEX[gameState.players[pIdx].color]}"></span>
             </div>
         `).join('');
     }
@@ -682,30 +779,26 @@ function onDiceButtonClick() {
     const mySeat = getMySeatIndex();
     if (role === 'client') {
         if (mySeat === -1 || mySeat !== gameState.turn || gameState.hasRolled) return;
-        const diceFace = document.getElementById('dice-face');
-        diceFace.classList.add('dice-rolling');
         playSound('dice');
-        setTimeout(() => diceFace.classList.remove('dice-rolling'), 250);
+        startVisualDiceSpin(360);
         sendActionToHost({ type: 'req-roll' });
         return;
     }
 
     const activeIdx = (role === 'offline') ? gameState.turn : mySeat;
-    if (activeIdx === -1 || activeIdx !== gameState.turn || gameState.hasRolled) return;
+    if (activeIdx === -1 || activeIdx !== gameState.turn || gameState.hasRolled || isAnimatingMove) return;
     animateDiceAndRoll(activeIdx);
 }
 
 function animateDiceAndRoll(playerIdx) {
-    const diceFace = document.getElementById('dice-face');
-    if (diceFace) diceFace.classList.add('dice-rolling');
     playSound('dice');
+    startVisualDiceSpin(340);
 
     setTimeout(() => {
-        if (diceFace) diceFace.classList.remove('dice-rolling');
         if (executeRollDice(playerIdx)) {
             syncAndRenderGame(null);
         }
-    }, 230);
+    }, 340);
 }
 
 function onTokenClick(playerIdx, tokenIdx) {
@@ -745,13 +838,10 @@ async function installPWA() {
 
 window.addEventListener('DOMContentLoaded', () => {
     updateSoundIcon();
+    renderDiceFace(5);
     const label = document.getElementById('my-device-label');
     if (label && myDeviceName) label.innerText = myDeviceName;
 
-    // Show Name Setup first whenever opening in a new tab/session, pre-filled with saved name
-    if (!myDeviceName || !isNameConfirmedThisSession) {
-        openNameEditor();
-    } else {
-        showHomeScreen();
-    }
+    // Always show Name Setup screen first on page load (pre-filled if previously saved)
+    openNameEditor();
 });

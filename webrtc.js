@@ -107,7 +107,7 @@ function handleIncomingClient(conn) {
 
         if (data.type === 'join-info') {
             const clientDeviceId = String(data.deviceId || conn.peer).trim();
-            const clientName = String(data.deviceName || 'Player').trim().slice(0, 18);
+            const clientName = String(data.deviceName || 'Player').trim().slice(0, 16);
 
             let slot = gameState.players.findIndex(p => p.deviceId === clientDeviceId);
 
@@ -168,14 +168,14 @@ function handleIncomingClient(conn) {
         if (seatIdx === -1) return;
 
         if (data.type === 'req-roll') {
-            if (gameState.turn === seatIdx && !gameState.hasRolled) {
+            if (gameState.turn === seatIdx && !gameState.hasRolled && !isAnimatingMove) {
                 animateDiceAndRoll(seatIdx);
             }
             return;
         }
 
         if (data.type === 'req-move') {
-            if (gameState.turn === seatIdx && gameState.hasRolled) {
+            if (gameState.turn === seatIdx && gameState.hasRolled && !isAnimatingMove) {
                 executeMoveToken(seatIdx, data.tokenIdx);
             }
             return;
@@ -197,7 +197,7 @@ function handleIncomingClient(conn) {
         if (slot !== -1) {
             const leftName = gameState.players[slot].name;
             gameState.players[slot].online = false;
-            showToast(`${leftName} disconnected (Seat locked for reconnect)`);
+            showToast(`${leftName} disconnected (Seat locked)`);
             broadcastRoomState();
         }
     });
@@ -276,6 +276,12 @@ function connectToHost() {
 
         if (data.type === 'room-full') {
             showToast('Room is full (4/4 players)');
+            leaveRoom();
+            return;
+        }
+
+        if (data.type === 'kicked') {
+            showToast('Host removed you from the game');
             leaveRoom();
             return;
         }
